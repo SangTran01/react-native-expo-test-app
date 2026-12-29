@@ -49,8 +49,8 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 
 - [x] **1. Record TTC alerts.** Log when each alert opens, changes and clears.
 - [ ] **2. Check the recordings.** Cover several rush hours. Confirm that subway delays appear, and how they are worded, then settle rule 3 above.
-- [ ] **3. Commutes API.** Save commutes for a device, and return today's answer. Test the alert rules thoroughly.
-- [ ] **4. App screens.** Today, Commutes, Add commute and Alerts, running in Expo Go.
+- [ ] **3. Commutes API.** Saving commutes for a device is done. Still to do: return today's answer, and test the alert rules thoroughly.
+- [ ] **4. App screens.** Today, Commutes and Add commute work in Expo Go with sample data. Still to do: connect them to the server, edit and delete commutes, and add Alerts.
 - [ ] **5. Weather, then GO** once the key arrives.
 - [ ] **6. Push alerts.** Join the Apple Developer Program and make a development build. Add a "simulate a delay" button for demos.
 - [ ] **7. Release.** Host the server, then add an icon, dark mode and data credits.
@@ -59,7 +59,7 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 
 - **Is the feed detailed enough?** If subway delays are missing or vague, trip updates from the same TTC site are the fallback.
 - **Where will the server run?** It must be always on, with storage that survives restarts.
-- **How is a device identified?** Suggested: a random secret created by the app, so no account is needed.
+- **How do people keep their commutes on a new phone?** Each phone is identified by a random secret, so there are no accounts and nothing to restore from yet.
 
 ## Not in version one
 

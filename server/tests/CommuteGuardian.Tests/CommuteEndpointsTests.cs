@@ -1,0 +1,146 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CommuteGuardian.Tests;
+
+public sealed class CommuteEndpointsTests : IDisposable
+{
+    private static readonly CommuteRequest ToWork =
+        new(" To work ", ["ttc-1", "go-milton"], [5, 1, 1], "07:45", "08:15");
+
+    private readonly SqliteConnection _keepAlive;
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public CommuteEndpointsTests()
+    {
+        // A shared in-memory database lasts only while a connection to it is open.
+        var connectionString = $"Data Source=file:{Guid.NewGuid()}?mode=memory&cache=shared";
+        _keepAlive = new SqliteConnection(connectionString);
+        _keepAlive.Open();
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseSetting("ConnectionStrings:Database", connectionString);
+            host.ConfigureTestServices(services =>
+                // Tests must not call the real TTC feed.
+                services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService))));
+        });
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        _keepAlive.Dispose();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("too-short")]
+    public async Task Rejects_a_missing_or_weak_secret(string? secret)
+    {
+        var response = await CreateClient(secret).GetAsync("/api/commutes");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Saves_changes_and_deletes_a_commute()
+    {
+        var phone = CreateClient(Secret('a'));
+
+        var created = await CreateAsync(phone, ToWork);
+        Assert.Equal("To work", created.Name);
+        Assert.Equal([1, 5], created.Days);
+        Assert.Equal(("07:45", "08:15", true), (created.LeaveFrom, created.LeaveUntil, created.Enabled));
+
+        var replaced = await phone.PutAsJsonAsync(
+            $"/api/commutes/{created.Id}", ToWork with { Name = "Office", Lines = ["ttc-2"], Enabled = false });
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        var saved = Assert.Single(await ListAsync(phone));
+        Assert.Equal((created.Id, "Office", false), (saved.Id, saved.Name, saved.Enabled));
+        Assert.Equal(["ttc-2"], saved.Lines);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.DeleteAsync($"/api/commutes/{created.Id}")).StatusCode);
+        Assert.Empty(await ListAsync(phone));
+    }
+
+    [Fact]
+    public async Task One_device_cannot_see_or_change_anothers_commutes()
+    {
+        var owner = CreateClient(Secret('a'));
+        var stranger = CreateClient(Secret('b'));
+        var url = $"/api/commutes/{(await CreateAsync(owner, ToWork)).Id}";
+
+        Assert.Empty(await ListAsync(stranger));
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PutAsJsonAsync(url, ToWork)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync(url)).StatusCode);
+        Assert.Single(await ListAsync(owner));
+    }
+
+    [Fact]
+    public async Task Limits_how_many_commutes_a_device_can_save()
+    {
+        var phone = CreateClient(Secret('a'));
+        for (var i = 0; i < 20; i++)
+        {
+            await CreateAsync(phone, ToWork);
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, (await phone.PostAsJsonAsync("/api/commutes", ToWork)).StatusCode);
+    }
+
+    public static TheoryData<string, CommuteRequest> InvalidRequests => new()
+    {
+        { "name", ToWork with { Name = "  " } },
+        { "name", ToWork with { Name = new string('x', 41) } },
+        { "lines", ToWork with { Lines = [] } },
+        { "lines", ToWork with { Lines = ["ttc-3"] } },
+        { "days", ToWork with { Days = null } },
+        { "days", ToWork with { Days = [0] } },
+        { "leaveFrom", ToWork with { LeaveFrom = "7:45 AM" } },
+        { "leaveUntil", ToWork with { LeaveUntil = "24:00" } },
+        { "leaveUntil", ToWork with { LeaveUntil = "07:45" } },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidRequests))]
+    public async Task Explains_what_is_wrong_with_a_request(string field, CommuteRequest request)
+    {
+        var response = await CreateClient(Secret('a')).PostAsJsonAsync("/api/commutes", request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Equal([field], problem!.Errors.Keys);
+    }
+
+    private static string Secret(char character) => new(character, 43);
+
+    private HttpClient CreateClient(string? secret)
+    {
+        var client = _factory.CreateClient();
+        if (secret is not null)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        }
+
+        return client;
+    }
+
+    private static async Task<CommuteResponse> CreateAsync(HttpClient client, CommuteRequest request)
+    {
+        var response = await client.PostAsJsonAsync("/api/commutes", request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<CommuteResponse>())!;
+    }
+
+    private static async Task<List<CommuteResponse>> ListAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<CommuteResponse>>("/api/commutes"))!;
+}

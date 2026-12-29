@@ -1,0 +1,99 @@
+using System.Security.Claims;
+using CommuteGuardian.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace CommuteGuardian.Api.Commutes;
+
+public static class CommuteEndpoints
+{
+    private const int MaxCommutesPerDevice = 20;
+
+    public static void MapCommuteEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/lines", () => LineCatalog.Lines);
+
+        var commutes = app.MapGroup("/api/commutes").RequireAuthorization();
+        commutes.MapGet("", ListAsync);
+        commutes.MapPost("", CreateAsync);
+        commutes.MapPut("{id:guid}", ReplaceAsync);
+        commutes.MapDelete("{id:guid}", DeleteAsync);
+    }
+
+    private static async Task<IResult> ListAsync(
+        ClaimsPrincipal user, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var deviceHash = user.GetDeviceHash();
+        var commutes = await db.Commutes.AsNoTracking()
+            .Where(commute => commute.DeviceHash == deviceHash)
+            .OrderBy(commute => commute.CreatedAt)
+            .ToListAsync(cancellationToken);
+        return Results.Ok(commutes.Select(CommuteResponse.From));
+    }
+
+    private static async Task<IResult> CreateAsync(
+        CommuteRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!request.TryGetDetails(out var details, out var errors))
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var deviceHash = user.GetDeviceHash();
+        if (await db.Commutes.CountAsync(commute => commute.DeviceHash == deviceHash, cancellationToken) >= MaxCommutesPerDevice)
+        {
+            return Results.Problem(
+                $"A device can save up to {MaxCommutesPerDevice} commutes.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var commute = new Commute
+        {
+            DeviceHash = deviceHash,
+            Name = details.Name,
+            Lines = details.Lines,
+            Days = details.Days,
+            LeaveFrom = details.LeaveFrom,
+            LeaveUntil = details.LeaveUntil,
+            Enabled = details.Enabled,
+            CreatedAt = clock.GetUtcNow().UtcDateTime,
+        };
+        db.Commutes.Add(commute);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Json(CommuteResponse.From(commute), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ReplaceAsync(
+        Guid id, CommuteRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!request.TryGetDetails(out var details, out var errors))
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var deviceHash = user.GetDeviceHash();
+        var commute = await db.Commutes.SingleOrDefaultAsync(
+            item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
+        if (commute is null)
+        {
+            return Results.NotFound();
+        }
+
+        commute.Name = details.Name;
+        commute.Lines = details.Lines;
+        commute.Days = details.Days;
+        commute.LeaveFrom = details.LeaveFrom;
+        commute.LeaveUntil = details.LeaveUntil;
+        commute.Enabled = details.Enabled;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(CommuteResponse.From(commute));
+    }
+
+    private static async Task<IResult> DeleteAsync(
+        Guid id, ClaimsPrincipal user, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var deviceHash = user.GetDeviceHash();
+        var deleted = await db.Commutes
+            .Where(commute => commute.Id == id && commute.DeviceHash == deviceHash)
+            .ExecuteDeleteAsync(cancellationToken);
+        return deleted == 0 ? Results.NotFound() : Results.NoContent();
+    }
+}

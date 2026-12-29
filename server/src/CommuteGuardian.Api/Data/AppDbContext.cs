@@ -1,3 +1,4 @@
+using CommuteGuardian.Api.Commutes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -9,6 +10,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AlertChange> AlertChanges => Set<AlertChange>();
 
+    public DbSet<Commute> Commutes => Set<Commute>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // An alert can return after clearing, but only one record per source ID can be open.
@@ -16,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .HasIndex(alert => alert.SourceId)
             .IsUnique()
             .HasFilter("\"ClearedAt\" IS NULL");
+        modelBuilder.Entity<Commute>().HasIndex(commute => commute.DeviceHash);
         modelBuilder.Entity<AlertChange>().Property(change => change.Kind).HasConversion<string>();
     }
 

@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,6 +24,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PollStatus>();
 builder.Services.AddScoped<AlertRecorder>();
 builder.Services.AddHostedService<AlertPollingService>();
+builder.Services.AddAuthentication(DeviceAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, null);
+builder.Services.AddAuthorization();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -63,5 +68,7 @@ app.MapGet("/api/alerts/{id:int}/changes", async (AppDbContext db, int id, Cance
         .OrderBy(change => change.Id)
         .Select(change => new { change.Kind, change.At, change.Header, change.Description, change.Effect })
         .ToListAsync(cancellationToken));
+
+app.MapCommuteEndpoints();
 
 app.Run();
