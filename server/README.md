@@ -43,3 +43,15 @@ After changing the data model, add a migration. It is applied the next time the 
 dotnet tool restore
 dotnet ef migrations add <Name> --project src/CommuteGuardian.Api --output-dir Data/Migrations
 ```
+
+## Hosting on Railway
+
+Railway builds the [Dockerfile](Dockerfile) from GitHub and redeploys on every push to `main`. The service needs these settings:
+
+| Setting | Value |
+|---|---|
+| Root directory | `/server` |
+| Volume mount path | `/data` |
+| Public domain target port | `8080` |
+
+Run a single instance, because SQLite and the alert recorder both assume there is only one.

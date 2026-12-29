@@ -3,6 +3,7 @@ using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,6 +28,17 @@ builder.Services.AddHostedService<AlertPollingService>();
 builder.Services.AddAuthentication(DeviceAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, null);
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Anyone can make up a device secret, so cap new commutes across all devices.
+    options.AddFixedWindowLimiter(CommuteEndpoints.CreateRateLimit, limiter =>
+    {
+        limiter.PermitLimit = 60;
+        limiter.Window = TimeSpan.FromMinutes(1);
+    });
+});
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024);
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -36,6 +48,8 @@ using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
 }
+
+app.UseRateLimiter();
 
 app.MapGet("/health", (PollStatus status) => status);
 

@@ -6,6 +6,8 @@ namespace CommuteGuardian.Api.Commutes;
 
 public static class CommuteEndpoints
 {
+    public const string CreateRateLimit = "create-commute";
+
     private const int MaxCommutesPerDevice = 20;
 
     public static void MapCommuteEndpoints(this IEndpointRouteBuilder app)
@@ -14,7 +16,7 @@ public static class CommuteEndpoints
 
         var commutes = app.MapGroup("/api/commutes").RequireAuthorization();
         commutes.MapGet("", ListAsync);
-        commutes.MapPost("", CreateAsync);
+        commutes.MapPost("", CreateAsync).RequireRateLimiting(CreateRateLimit);
         commutes.MapPut("{id:guid}", ReplaceAsync);
         commutes.MapDelete("{id:guid}", DeleteAsync);
     }
