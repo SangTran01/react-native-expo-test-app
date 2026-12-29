@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Server",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build server",
+      "program": "${workspaceFolder}/server/src/CommuteGuardian.Api/bin/Debug/net10.0/CommuteGuardian.Api.dll",
+      "cwd": "${workspaceFolder}/server/src/CommuteGuardian.Api",
+      "launchSettingsProfile": "http",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "App (Expo Go)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/expo/bin/cli",
+      "args": ["start", "--go"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Server + App",
+      "configurations": ["Server", "App (Expo Go)"],
+      "stopAll": true
+    }
+  ]
+}
