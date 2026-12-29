@@ -1,6 +1,6 @@
 import type { Weekday } from "./types";
 
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Formats days as "Mon–Fri", "Every day" or "Mon, Wed". */
 export function formatDays(days: Weekday[]): string {
@@ -9,6 +9,13 @@ export function formatDays(days: Weekday[]): string {
   if (key === "1234567") return "Every day";
   if (key === "12345") return "Mon–Fri";
   return sorted.map((day) => DAY_NAMES[day - 1]).join(", ");
+}
+
+/** Formats a day as "Today", "Tomorrow" or "Wed". */
+export function formatDay(daysAway: number, weekday: Weekday): string {
+  if (daysAway === 0) return "Today";
+  if (daysAway === 1) return "Tomorrow";
+  return DAY_NAMES[weekday - 1];
 }
 
 /** Formats "07:45" and "08:15" as "7:45–8:15 AM". */

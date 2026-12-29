@@ -1,12 +1,12 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { formatWindow } from "@/commutes/format";
+import { formatDay, formatWindow } from "@/commutes/format";
 import type { CommuteReport } from "@/commutes/types";
 import { colors } from "@/theme";
 
 /** The one-glance answer: is this commute OK? */
 export function AnswerCard({ report }: { report: CommuteReport }) {
-  const { commute, checks } = report;
+  const { commute, checks, daysAway, weekday } = report;
   const problems = checks.filter((check) => check.status === "problem");
   const isOk = problems.length === 0;
 
@@ -18,7 +18,8 @@ export function AnswerCard({ report }: { report: CommuteReport }) {
       ]}
     >
       <Text style={styles.detail}>
-        {commute.name} · {formatWindow(commute.leaveFrom, commute.leaveUntil)}
+        {commute.name} · {formatDay(daysAway, weekday)},{" "}
+        {formatWindow(commute.leaveFrom, commute.leaveUntil)}
       </Text>
       <Text style={styles.answer}>
         {isOk ? "Leave as usual" : "Consider leaving early"}

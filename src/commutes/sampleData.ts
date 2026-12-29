@@ -1,4 +1,5 @@
 // Stands in for the server until the commutes API exists (step 3 in docs/PLAN.md).
+import type { NextCommute } from "./nextCommute";
 import type { Commute, CommuteReport } from "./types";
 
 export const sampleCommutes: Commute[] = [
@@ -23,14 +24,14 @@ export const sampleCommutes: Commute[] = [
 ];
 
 export function getSampleReport(
-  commute: Commute,
+  next: NextCommute,
   simulateDelay: boolean,
 ): CommuteReport {
   return {
-    commute,
+    ...next,
     checks: [
-      ...commute.lines.map((name) =>
-        simulateDelay && name === "Line 1"
+      ...next.commute.lines.map((name) =>
+        simulateDelay && name === next.commute.lines[0]
           ? {
               name,
               status: "problem" as const,

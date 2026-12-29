@@ -24,5 +24,8 @@ export type Check = {
 /** Whether the next commute is OK, and why. */
 export type CommuteReport = {
   commute: Commute;
+  /** 0 is today. */
+  daysAway: number;
+  weekday: Weekday;
   checks: Check[];
 };

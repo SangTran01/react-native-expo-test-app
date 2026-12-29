@@ -1,4 +1,7 @@
+import { router } from "expo-router";
+
 import { useCommutes } from "@/commutes/CommutesContext";
+import { Button } from "@/components/Button";
 import { CommuteCard } from "@/components/CommuteCard";
 import { Screen } from "@/components/Screen";
 
@@ -14,6 +17,7 @@ export default function CommutesScreen() {
           onEnabledChange={(enabled) => setEnabled(commute.id, enabled)}
         />
       ))}
+      <Button title="Add commute" onPress={() => router.push("/add-commute")} />
     </Screen>
   );
 }
