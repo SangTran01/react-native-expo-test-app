@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CommuteGuardian.Api/CommuteGuardian.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CommuteGuardian.Tests/CommuteGuardian.Tests.csproj" />
+  </Folder>
+</Solution>
