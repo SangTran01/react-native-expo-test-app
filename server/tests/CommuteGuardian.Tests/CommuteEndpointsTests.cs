@@ -121,6 +121,20 @@ public sealed class CommuteEndpointsTests : IDisposable
         Assert.Equal([field], problem!.Errors.Keys);
     }
 
+    [Fact]
+    public async Task Lets_a_browser_ask_before_sending_the_secret()
+    {
+        var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/commutes");
+        preflight.Headers.Add("Origin", "http://localhost:8081");
+        preflight.Headers.Add("Access-Control-Request-Method", "PUT");
+        preflight.Headers.Add("Access-Control-Request-Headers", "authorization,content-type");
+
+        var response = await CreateClient(null).SendAsync(preflight);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(["*"], response.Headers.GetValues("Access-Control-Allow-Origin"));
+    }
+
     private static string Secret(char character) => new(character, 43);
 
     private HttpClient CreateClient(string? secret)

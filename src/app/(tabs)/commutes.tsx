@@ -1,23 +1,40 @@
 import { router } from "expo-router";
+import { StyleSheet, Text } from "react-native";
 
 import { useCommutes } from "@/commutes/CommutesContext";
 import { Button } from "@/components/Button";
 import { CommuteCard } from "@/components/CommuteCard";
+import { LoadingOrError } from "@/components/LoadingOrError";
 import { Screen } from "@/components/Screen";
+import { colors } from "@/theme";
 
 export default function CommutesScreen() {
-  const { commutes, setEnabled } = useCommutes();
+  const { status, commutes } = useCommutes();
+
+  if (status !== "ready") {
+    return (
+      <Screen title="Commutes">
+        <LoadingOrError />
+      </Screen>
+    );
+  }
 
   return (
     <Screen title="Commutes">
+      {commutes.length === 0 && (
+        <Text style={styles.message}>
+          Add the trips you make regularly, and this app will watch them for
+          you.
+        </Text>
+      )}
       {commutes.map((commute) => (
-        <CommuteCard
-          key={commute.id}
-          commute={commute}
-          onEnabledChange={(enabled) => setEnabled(commute.id, enabled)}
-        />
+        <CommuteCard key={commute.id} commute={commute} />
       ))}
       <Button title="Add commute" onPress={() => router.push("/add-commute")} />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  message: { fontSize: 17, color: colors.text },
+});

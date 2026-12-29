@@ -6,18 +6,25 @@ type Props = {
   title: string;
   onPress: () => void;
   variant?: "outline" | "filled";
+  disabled?: boolean;
 };
 
-export function Button({ title, onPress, variant = "outline" }: Props) {
+export function Button({
+  title,
+  onPress,
+  variant = "outline",
+  disabled,
+}: Props) {
   const filled = variant === "filled";
   return (
     <Pressable
       accessibilityRole="button"
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         filled && styles.filled,
-        pressed && styles.pressed,
+        (pressed || disabled) && styles.pressed,
       ]}
     >
       <Text style={[styles.text, filled && styles.filledText]}>{title}</Text>

@@ -9,10 +9,10 @@ import {
   View,
 } from "react-native";
 
-import { useCommutes, type NewCommute } from "@/commutes/CommutesContext";
+import { useCommutes } from "@/commutes/CommutesContext";
 import { DAY_NAMES } from "@/commutes/format";
 import { lineGroups } from "@/commutes/lines";
-import type { Weekday } from "@/commutes/types";
+import type { NewCommute, Weekday } from "@/commutes/types";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
 import { TimeRow } from "@/components/TimeRow";
@@ -30,20 +30,27 @@ export default function AddCommuteScreen() {
     leaveUntil: "08:15",
   });
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   function update(changes: Partial<NewCommute>) {
     setDraft((current) => ({ ...current, ...changes }));
     setError(null);
   }
 
-  function save() {
+  async function save() {
     const problem = findProblem(draft);
     if (problem) {
       setError(problem);
       return;
     }
-    addCommute({ ...draft, name: draft.name.trim() });
-    close();
+    setSaving(true);
+    try {
+      await addCommute({ ...draft, name: draft.name.trim() });
+      close();
+    } catch {
+      setError("Couldn’t save. Check your connection and try again.");
+      setSaving(false);
+    }
   }
 
   return (
@@ -78,10 +85,10 @@ export default function AddCommuteScreen() {
           <View style={styles.chips}>
             {group.lines.map((line) => (
               <Chip
-                key={line}
-                label={line}
-                selected={draft.lines.includes(line)}
-                onPress={() => update({ lines: toggle(draft.lines, line) })}
+                key={line.id}
+                label={line.name}
+                selected={draft.lines.includes(line.id)}
+                onPress={() => update({ lines: toggle(draft.lines, line.id) })}
               />
             ))}
           </View>
@@ -119,7 +126,12 @@ export default function AddCommuteScreen() {
           {error}
         </Text>
       )}
-      <Button title="Save commute" variant="filled" onPress={save} />
+      <Button
+        title={saving ? "Saving…" : "Save commute"}
+        variant="filled"
+        disabled={saving}
+        onPress={save}
+      />
     </ScrollView>
   );
 }

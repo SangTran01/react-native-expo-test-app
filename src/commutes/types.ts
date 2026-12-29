@@ -4,6 +4,7 @@ export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type Commute = {
   id: string;
   name: string;
+  /** IDs from lines.ts. */
   lines: string[];
   days: Weekday[];
   /** 24-hour local time, such as "07:45". */
@@ -11,6 +12,8 @@ export type Commute = {
   leaveUntil: string;
   enabled: boolean;
 };
+
+export type NewCommute = Omit<Commute, "id" | "enabled">;
 
 export type Status = "ok" | "problem";
 
