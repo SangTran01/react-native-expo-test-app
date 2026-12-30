@@ -50,7 +50,7 @@ A `null` direction means both, and leaving out `stopIds` watches the whole line.
 | `POST /api/places/search` | Finds places near Toronto. Send `{ "text": "high park" }` |
 | `POST /api/routes/search` | Suggests routes. Send `{ "from": { "lat": 43.653, "lon": -79.398 }, "to": { "lat": 43.654, "lon": -79.467 }, "leaveAt": "07:45" }`, or `arriveBy` instead of `leaveAt` |
 
-Searches are passed to [Transitous](https://transitous.org/api/) and never stored or logged. Its rules ask for a way to contact whoever runs the server, so `Transitous:Contact` in [appsettings.json](src/CommuteGuardian.Api/appsettings.json) is sent with each search. Change it if you run your own copy.
+Addresses are tidied before the search, because Transitous finds few with abbreviations or a postal code. Searches are passed to [Transitous](https://transitous.org/api/) and never stored or logged. Its rules ask for a way to contact whoever runs the server, so `Transitous:Contact` in [appsettings.json](src/CommuteGuardian.Api/appsettings.json) is sent with each search. Change it if you run your own copy.
 
 ### Notifications
 

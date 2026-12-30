@@ -45,6 +45,52 @@ public sealed class TripEndpointsTests : IDisposable
             await response.Content.ReadFromJsonAsync<List<Place>>());
     }
 
+    [Theory]
+    [InlineData("100 Queen St W", "100 Queen Street West")]
+    [InlineData("100 queen st. w., Toronto, ON M5H 2N2, Canada", "100 queen Street West, Toronto")]
+    [InlineData("5040 Yonge St, North York, Ontario", "5040 Yonge Street, North York")]
+    [InlineData("55 St Clair Ave E Toronto ON M4T1M2", "55 St Clair Avenue East Toronto")]
+    [InlineData("100 Main St, London", "100 Main Street, London")]
+    [InlineData("St Clair West Station", "St Clair West Station")]
+    [InlineData("Union Station, Toronto", "Union Station, Toronto")]
+    public async Task Writes_out_addresses_for_the_search(string typed, string expected)
+    {
+        var searched = "";
+        _factory.Transitous = request =>
+        {
+            searched = Uri.UnescapeDataString(request.RequestUri!.Query.Split("text=")[1].Split('&')[0]);
+            return Json("[]");
+        };
+
+        await _phone.PostAsJsonAsync("/api/places/search", new PlaceSearchRequest(typed));
+
+        Assert.Equal(expected, searched);
+    }
+
+    [Fact]
+    public async Task Lists_the_exact_address_first()
+    {
+        static string Match(string name, string city) =>
+            $$"""{"type":"ADDRESS","name":"{{name}}","lat":43.6,"lon":-79.5,"areas":[{"name":"{{city}}","adminLevel":6,"default":true}]}""";
+        _factory.Transitous = _ => Json($"[{string.Join(',',
+            Match("10 Queen Street West", "Toronto"),
+            Match("100 Queen Street West Unit 2", "Toronto"),
+            Match("100 Queen Street West", "Oakville"),
+            Match("100 Queen St W", "Toronto"),
+            Match("100 Queen Street West", "Toronto"))}]");
+
+        var response = await _phone.PostAsJsonAsync("/api/places/search", new PlaceSearchRequest("100 queen st w, toronto"));
+
+        Assert.Equal(
+            [
+                ("100 Queen St W", "Toronto"),
+                ("100 Queen Street West", "Oakville"),
+                ("100 Queen Street West Unit 2", "Toronto"),
+                ("10 Queen Street West", "Toronto"),
+            ],
+            (await response.Content.ReadFromJsonAsync<List<Place>>())!.Select(place => (place.Name, place.Detail)));
+    }
+
     [Fact]
     public async Task Turns_a_trip_into_lines_directions_and_stops()
     {

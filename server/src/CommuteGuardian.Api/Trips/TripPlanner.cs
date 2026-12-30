@@ -39,15 +39,19 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
         ["ST"] = "go-stouffville",
     };
 
-    public async Task<List<Place>> FindPlacesAsync(string text, CancellationToken cancellationToken) =>
-        (await transitous.FindPlacesAsync(text, cancellationToken))
+    public async Task<List<Place>> FindPlacesAsync(string text, CancellationToken cancellationToken)
+    {
+        var address = StreetAddress.Parse(text);
+        return (await transitous.FindPlacesAsync(address?.SearchText ?? text, cancellationToken))
             .Where(match => IsNearToronto(new Coordinates(match.Lat, match.Lon)))
             // Stations are listed again for each platform.
             .Where(match => !match.Name.Contains(" Platform", StringComparison.Ordinal))
             .Select(match => new Place(match.Name, Describe(match.Areas), match.Lat, match.Lon))
-            .DistinctBy(place => (place.Name, place.Detail))
+            .OrderBy(place => address?.Compare(place) ?? 0)
+            .DistinctBy(place => (address is null ? place.Name : StreetAddress.WriteOut(place.Name), place.Detail))
             .Take(MaxPlaces)
             .ToList();
+    }
 
     /// <summary>Finds different ways to make a trip, best first.</summary>
     /// <param name="arriveBy">Whether the time is when to arrive, not when to leave.</param>

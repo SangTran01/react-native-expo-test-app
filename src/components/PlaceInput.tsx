@@ -136,9 +136,10 @@ export function PlaceInput({
             )}
           </Pressable>
         ))}
-      {isSearching && results?.length === 0 && (
-        <Text style={[styles.suggestion, styles.detail]}>
-          No places found near Toronto.
+      {isSearching && results && (
+        <Text style={[styles.suggestion, styles.hint]}>
+          {results.length === 0 && "No places found near Toronto. "}
+          Can’t find a business? Try its street address.
         </Text>
       )}
       {(locationError ?? (isSearching && error)) && (
@@ -182,5 +183,6 @@ const styles = StyleSheet.create({
   action: { fontSize: 17, fontWeight: "600", color: colors.accent },
   name: { fontSize: 17, color: colors.text },
   detail: { fontSize: 15, color: colors.mutedText },
+  hint: { fontSize: 14, lineHeight: 20, color: colors.mutedText },
   error: { fontSize: 15, color: colors.problem },
 });
