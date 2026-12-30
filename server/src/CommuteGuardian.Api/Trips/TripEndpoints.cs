@@ -6,8 +6,9 @@ namespace CommuteGuardian.Api.Trips;
 
 public sealed record PlaceSearchRequest(string? Text);
 
-/// <param name="LeaveAt">Toronto local time, such as "07:45".</param>
-public sealed record RouteSearchRequest(Coordinates? From, Coordinates? To, string? LeaveAt);
+/// <summary>Send either when to leave or when to arrive.</summary>
+/// <param name="LeaveAt">Toronto local time, such as "07:45", as is <paramref name="ArriveBy"/>.</param>
+public sealed record RouteSearchRequest(Coordinates? From, Coordinates? To, string? LeaveAt = null, string? ArriveBy = null);
 
 /// <summary>
 /// Place and route searches. They are POST requests so that addresses and locations stay out of
@@ -45,10 +46,16 @@ public static class TripEndpoints
             return Invalid("from", "Choose where the trip starts and ends.");
         }
 
-        return TimeOnly.TryParseExact(
-            request.LeaveAt, CommuteResponse.TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var leaveAt)
-            ? await RunAsync(() => planner.PlanAsync(from, to, leaveAt, cancellationToken), logger, cancellationToken)
-            : Invalid("leaveAt", "Enter a time such as 07:45.");
+        var arriveBy = request.ArriveBy is not null;
+        return (request.LeaveAt is null) == arriveBy
+            && TimeOnly.TryParseExact(
+                request.ArriveBy ?? request.LeaveAt,
+                CommuteResponse.TimeFormat,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var time)
+            ? await RunAsync(() => planner.PlanAsync(from, to, time, arriveBy, cancellationToken), logger, cancellationToken)
+            : Invalid("leaveAt", "Enter a time to leave or to arrive by, such as 07:45.");
     }
 
     private static async Task<IResult> RunAsync<T>(

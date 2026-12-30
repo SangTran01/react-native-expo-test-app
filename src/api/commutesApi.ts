@@ -12,8 +12,12 @@ export async function createCommute(commute: NewCommute): Promise<Commute> {
   return response.json();
 }
 
-export async function replaceCommute({ id, ...rest }: Commute): Promise<void> {
-  await send("PUT", `/commutes/${id}`, rest);
+export async function replaceCommute({
+  id,
+  ...rest
+}: Commute): Promise<Commute> {
+  const response = await send("PUT", `/commutes/${id}`, rest);
+  return response.json();
 }
 
 export async function getReport(id: string): Promise<CommuteReport> {

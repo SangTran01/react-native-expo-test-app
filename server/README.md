@@ -34,6 +34,13 @@ There are no accounts. Every request here and in the next two sections needs `Au
 { "name": "To work", "lines": [{ "id": "ttc-510", "direction": "northbound", "stopIds": ["7349", "14816"] }, { "id": "ttc-2", "direction": null }], "days": [1, 2, 3, 4, 5], "leaveFrom": "07:45", "leaveUntil": "08:15", "enabled": true }
 ```
 
+Two optional fields say when to leave:
+
+- `remindMinutes`: how long before leaving to send a reminder, from 1 to 20. Leave it out to hear only about problems.
+- `arrival`: for a trip planned to arrive on time, as returned by `/api/routes/search`. It holds how long the walk to the first stop, the first ride and the rest of the trip take, but not where the trip starts. `leaveFrom` is then the usual time to leave.
+
+From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
+
 A `null` direction means both, and leaving out `stopIds` watches the whole line. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
 ### Trips
@@ -41,7 +48,7 @@ A `null` direction means both, and leaving out `stopIds` watches the whole line.
 | Request | Does |
 |---|---|
 | `POST /api/places/search` | Finds places near Toronto. Send `{ "text": "high park" }` |
-| `POST /api/routes/search` | Suggests routes. Send `{ "from": { "lat": 43.653, "lon": -79.398 }, "to": { "lat": 43.654, "lon": -79.467 }, "leaveAt": "07:45" }` |
+| `POST /api/routes/search` | Suggests routes. Send `{ "from": { "lat": 43.653, "lon": -79.398 }, "to": { "lat": 43.654, "lon": -79.467 }, "leaveAt": "07:45" }`, or `arriveBy` instead of `leaveAt` |
 
 Searches are passed to [Transitous](https://transitous.org/api/) and never stored or logged. Its rules ask for a way to contact whoever runs the server, so `Transitous:Contact` in [appsettings.json](src/CommuteGuardian.Api/appsettings.json) is sent with each search. Change it if you run your own copy.
 
@@ -54,7 +61,7 @@ Searches are passed to [Transitous](https://transitous.org/api/) and never store
 | `DELETE /api/push-token` | Turns them off |
 | `POST /api/push-token/test` | Sends a test notification |
 
-After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
+After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems. Changing `leaveFrom` makes it a new trip, so that day's reminder and warnings can be sent again. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
 
 ### Database
 

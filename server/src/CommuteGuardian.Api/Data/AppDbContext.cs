@@ -26,6 +26,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .HasFilter("\"ClearedAt\" IS NULL");
         modelBuilder.Entity<Commute>().HasIndex(commute => commute.DeviceHash);
         modelBuilder.Entity<Commute>().OwnsMany(commute => commute.Lines, lines => lines.ToJson());
+        modelBuilder.Entity<Commute>().OwnsOne(commute => commute.Arrival, arrival => arrival.ToJson());
         modelBuilder.Entity<PushDevice>(devices =>
         {
             devices.HasKey(device => device.DeviceHash);

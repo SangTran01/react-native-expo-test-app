@@ -47,6 +47,9 @@ namespace CommuteGuardian.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("RemindMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceHash");
@@ -180,6 +183,9 @@ namespace CommuteGuardian.Api.Data.Migrations
                     b.Property<Guid>("CommuteId")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsReminder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("ReceiptCheckedAt")
                         .HasColumnType("TEXT");
 
@@ -205,6 +211,30 @@ namespace CommuteGuardian.Api.Data.Migrations
 
             modelBuilder.Entity("CommuteGuardian.Api.Commutes.Commute", b =>
                 {
+                    b.OwnsOne("CommuteGuardian.Api.Commutes.ArrivalPlan", "Arrival", b1 =>
+                        {
+                            b1.Property<Guid>("CommuteId");
+
+                            b1.Property<TimeOnly>("ArriveBy");
+
+                            b1.Property<int>("RestMinutes");
+
+                            b1.Property<int>("RideMinutes");
+
+                            b1.Property<int>("WalkMinutes");
+
+                            b1.HasKey("CommuteId");
+
+                            b1.ToTable("Commutes");
+
+                            b1
+                                .ToJson("Arrival")
+                                .HasColumnType("TEXT");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CommuteId");
+                        });
+
                     b.OwnsMany("CommuteGuardian.Api.Commutes.CommuteLine", "Lines", b1 =>
                         {
                             b1.Property<Guid>("CommuteId");
@@ -237,6 +267,8 @@ namespace CommuteGuardian.Api.Data.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("CommuteId");
                         });
+
+                    b.Navigation("Arrival");
 
                     b.Navigation("Lines");
                 });

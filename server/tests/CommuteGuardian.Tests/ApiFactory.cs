@@ -25,6 +25,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public Func<HttpRequestMessage, HttpResponseMessage> Expo { get; set; } =
         _ => throw new InvalidOperationException("This test doesn't expect a notification.");
 
+    /// <summary>Answers requests for live TTC times.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> LiveTrips { get; set; } =
+        _ => throw new InvalidOperationException("This test doesn't expect live times to be read.");
+
     /// <summary>Set before the first request to run at another time.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -48,6 +52,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService)));
             services.AddHttpClient<TransitousClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Transitous(request)));
+            services.AddHttpClient(LiveTripFeed.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => LiveTrips(request)));
             services.AddHttpClient<ExpoPushClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Expo(request)));
             services.Replace(ServiceDescriptor.Singleton(Clock));

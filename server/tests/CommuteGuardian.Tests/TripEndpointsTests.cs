@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Trips;
 
 namespace CommuteGuardian.Tests;
@@ -157,6 +158,34 @@ public sealed class TripEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Works_back_from_when_to_arrive()
+    {
+        string? url = null;
+        _factory.Transitous = request =>
+        {
+            url = request.RequestUri!.ToString();
+            var latest = GetTime(url).AddMinutes(-36);
+            object[] itineraries =
+            [
+                // Quicker, but it leaves earlier.
+                Itinerary(34, Walk(4), Streetcar510, Walk(6), Line2)(latest.AddMinutes(-4)),
+                Itinerary(36, Walk(4), Streetcar510, Walk(6), Line2)(latest),
+                // Gets there almost an hour early.
+                Itinerary(30, NightBus)(latest.AddMinutes(-50)),
+            ];
+            return new HttpResponseMessage { Content = JsonContent.Create(new { itineraries }) };
+        };
+
+        var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip with { LeaveAt = null, ArriveBy = "08:45" });
+
+        var option = Assert.Single((await response.Content.ReadFromJsonAsync<List<RouteOption>>())!);
+        Assert.Contains("&arriveBy=true", url);
+        // Five minutes to spare, then a 36-minute trip with 10 minutes on the 510.
+        Assert.Equal("08:04", option.LeaveAt);
+        Assert.Equal(new ArrivalPlanDto("08:45", 4, 10, 22), option.Arrival);
+    }
+
+    [Fact]
     public async Task Does_not_plan_trips_elsewhere()
     {
         // The default handler fails the test if Transitous is called.
@@ -187,6 +216,12 @@ public sealed class TripEndpointsTests : IDisposable
         Assert.Equal(
             HttpStatusCode.BadRequest,
             (await _phone.PostAsJsonAsync("/api/routes/search", Trip with { LeaveAt = "soon" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await _phone.PostAsJsonAsync("/api/routes/search", Trip with { ArriveBy = "08:45" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await _phone.PostAsJsonAsync("/api/routes/search", Trip with { LeaveAt = null })).StatusCode);
     }
 
     // Copied from a real Transitous response, without the fields the server ignores.

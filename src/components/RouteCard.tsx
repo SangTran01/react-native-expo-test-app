@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { formatTime } from "@/commutes/format";
 import { formatLine, getLineIcon, hasLiveData } from "@/commutes/lines";
 import { colors, shared } from "@/theme";
 import type { RouteOption } from "@/trips/types";
@@ -12,7 +13,7 @@ type Props = { route: RouteOption; selected: boolean; onPress: () => void };
 
 /** One way to make a trip: the lines, how long it takes, and where to change. */
 export function RouteCard({ route, selected, onPress }: Props) {
-  const { lines, minutes, walkMinutes } = route;
+  const { lines, minutes, walkMinutes, leaveAt } = route;
   const unwatched = lines.filter((line) => !hasLiveData(line));
 
   return (
@@ -39,6 +40,9 @@ export function RouteCard({ route, selected, onPress }: Props) {
           </Text>
         </View>
       </View>
+      {leaveAt && (
+        <Text style={styles.leave}>Leave by {formatTime(leaveAt)}</Text>
+      )}
       <View style={styles.lines}>
         {lines.map((line, index) => (
           <Fragment key={line.id}>
@@ -91,6 +95,7 @@ const styles = StyleSheet.create({
   minutes: { fontSize: 26, fontWeight: "800", color: colors.text },
   unit: { fontSize: 16, fontWeight: "600" },
   walk: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  leave: { fontSize: 17, fontWeight: "700", color: colors.accent },
   lines: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -15,6 +15,9 @@ public sealed record CommuteLineDto(
     string? To = null,
     List<string>? StopIds = null);
 
+/// <summary>How long each part of a trip takes, for one planned to arrive on time. See <see cref="ArrivalPlan"/>.</summary>
+public sealed record ArrivalPlanDto(string? ArriveBy, int WalkMinutes, int RideMinutes, int RestMinutes);
+
 /// <summary>What the app sends to create or replace a commute. Times look like "07:45".</summary>
 public sealed partial record CommuteRequest(
     string? Name,
@@ -22,7 +25,9 @@ public sealed partial record CommuteRequest(
     List<int>? Days,
     string? LeaveFrom,
     string? LeaveUntil,
-    bool Enabled = true)
+    bool Enabled = true,
+    ArrivalPlanDto? Arrival = null,
+    int? RemindMinutes = null)
 {
     public const int MaxLineNameLength = 60;
     public const int MaxStopNameLength = 100;
@@ -30,6 +35,10 @@ public sealed partial record CommuteRequest(
     private const int MaxNameLength = 40;
     private const int MaxLines = 8;
     private const int MaxStops = 200;
+    private const int MaxPartMinutes = 300;
+
+    // Reminders are sent only while a commute is watched, which starts 30 minutes before leaving.
+    private const int MaxRemindMinutes = 20;
 
     private static readonly string[] AnyDirection = ["northbound", "southbound", "eastbound", "westbound"];
 
@@ -71,10 +80,46 @@ public sealed partial record CommuteRequest(
             problems["leaveUntil"] = ["The latest time must be after the earliest time."];
         }
 
+        if (!TryGetArrival(from, out var arrival))
+        {
+            problems["arrival"] = ["Enter a time to arrive by that is after the time to leave, and how long each part takes."];
+        }
+
+        if (RemindMinutes is < 1 or > MaxRemindMinutes)
+        {
+            problems["remindMinutes"] = [$"Choose from 1 to {MaxRemindMinutes} minutes."];
+        }
+
         var valid = problems.Count == 0;
-        details = valid ? new CommuteDetails(name, lines, days, from, until, Enabled) : null;
+        details = valid ? new CommuteDetails(name, lines, days, from, until, Enabled, arrival, RemindMinutes) : null;
         errors = valid ? null : problems;
         return valid;
+    }
+
+    private bool TryGetArrival(TimeOnly leaveFrom, out ArrivalPlan? arrival)
+    {
+        arrival = null;
+        if (Arrival is null)
+        {
+            return true;
+        }
+
+        int[] parts = [Arrival.WalkMinutes, Arrival.RideMinutes, Arrival.RestMinutes];
+        if (!TryParseTime(Arrival.ArriveBy, out var arriveBy)
+            || arriveBy <= leaveFrom
+            || parts.Any(minutes => minutes is < 0 or > MaxPartMinutes))
+        {
+            return false;
+        }
+
+        arrival = new ArrivalPlan
+        {
+            ArriveBy = arriveBy,
+            WalkMinutes = Arrival.WalkMinutes,
+            RideMinutes = Arrival.RideMinutes,
+            RestMinutes = Arrival.RestMinutes,
+        };
+        return true;
     }
 
     private bool TryGetLines(out List<CommuteLine> lines)
@@ -126,10 +171,25 @@ public sealed partial record CommuteRequest(
 
 /// <summary>A request that has passed validation.</summary>
 public sealed record CommuteDetails(
-    string Name, List<CommuteLine> Lines, List<int> Days, TimeOnly LeaveFrom, TimeOnly LeaveUntil, bool Enabled);
+    string Name,
+    List<CommuteLine> Lines,
+    List<int> Days,
+    TimeOnly LeaveFrom,
+    TimeOnly LeaveUntil,
+    bool Enabled,
+    ArrivalPlan? Arrival,
+    int? RemindMinutes);
 
 public sealed record CommuteResponse(
-    Guid Id, string Name, List<CommuteLineDto> Lines, List<int> Days, string LeaveFrom, string LeaveUntil, bool Enabled)
+    Guid Id,
+    string Name,
+    List<CommuteLineDto> Lines,
+    List<int> Days,
+    string LeaveFrom,
+    string LeaveUntil,
+    bool Enabled,
+    ArrivalPlanDto? Arrival,
+    int? RemindMinutes)
 {
     public const string TimeFormat = "HH:mm";
 
@@ -143,5 +203,10 @@ public sealed record CommuteResponse(
         commute.Days,
         commute.LeaveFrom.ToString(TimeFormat, CultureInfo.InvariantCulture),
         commute.LeaveUntil.ToString(TimeFormat, CultureInfo.InvariantCulture),
-        commute.Enabled);
+        commute.Enabled,
+        commute.Arrival is { } plan
+            ? new ArrivalPlanDto(
+                plan.ArriveBy.ToString(TimeFormat, CultureInfo.InvariantCulture), plan.WalkMinutes, plan.RideMinutes, plan.RestMinutes)
+            : null,
+        commute.RemindMinutes);
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using CommuteGuardian.Api.Commutes;
 
@@ -7,7 +8,9 @@ namespace CommuteGuardian.Api.Trips;
 public sealed record Place(string Name, string Detail, double Lat, double Lon);
 
 /// <param name="Minutes">The whole trip, including walking and waiting between lines.</param>
-public sealed record RouteOption(int Minutes, int WalkMinutes, List<CommuteLineDto> Lines);
+/// <param name="LeaveAt">When to leave to arrive on time, such as "07:45". Set, like <paramref name="Arrival"/>, only if that was asked for.</param>
+public sealed record RouteOption(
+    int Minutes, int WalkMinutes, List<CommuteLineDto> Lines, string? LeaveAt = null, ArrivalPlanDto? Arrival = null);
 
 /// <summary>Turns places into the lines and stops that a commute watches.</summary>
 public sealed partial class TripPlanner(TransitousClient transitous, TimeProvider clock)
@@ -18,6 +21,9 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
 
     // When a day has no trips, Transitous offers the next ones it knows, even if they are days later.
     private static readonly TimeSpan MaxWait = TimeSpan.FromHours(12);
+
+    // Asked when to arrive, Transitous also offers trips that get there far too early.
+    private static readonly TimeSpan MaxEarlier = TimeSpan.FromMinutes(20);
 
     private const string LocalModes = "SUBWAY,TRAM,BUS";
     private const string TtcPrefix = "ca-on-TTC_";
@@ -44,8 +50,9 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
             .ToList();
 
     /// <summary>Finds different ways to make a trip, best first.</summary>
+    /// <param name="arriveBy">Whether the time is when to arrive, not when to leave.</param>
     public async Task<List<RouteOption>> PlanAsync(
-        Coordinates from, Coordinates to, TimeOnly leaveAt, CancellationToken cancellationToken)
+        Coordinates from, Coordinates to, TimeOnly time, bool arriveBy, CancellationToken cancellationToken)
     {
         if (!IsNearToronto(from) || !IsNearToronto(to))
         {
@@ -54,10 +61,10 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
 
         // When the TTC changes its timetable, Transitous can drop the old one some days before the new one starts.
         var wednesday = NextWednesday();
-        var options = await PlanAtAsync(from, to, wednesday.ToDateTime(leaveAt), cancellationToken);
+        var options = await PlanAtAsync(from, to, wednesday.ToDateTime(time), arriveBy, cancellationToken);
         if (!options.Any(UsesTtc))
         {
-            var later = await PlanAtAsync(from, to, wednesday.AddDays(7).ToDateTime(leaveAt), cancellationToken);
+            var later = await PlanAtAsync(from, to, wednesday.AddDays(7).ToDateTime(time), arriveBy, cancellationToken);
             if (later.Any(UsesTtc))
             {
                 return later;
@@ -68,31 +75,42 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
     }
 
     private async Task<List<RouteOption>> PlanAtAsync(
-        Coordinates from, Coordinates to, DateTime localTime, CancellationToken cancellationToken)
+        Coordinates from, Coordinates to, DateTime localTime, bool arriveBy, CancellationToken cancellationToken)
     {
         // Express trains are quick but cost more, and a single search would let them
         // crowd out the TTC. So search without them too.
         var time = new DateTimeOffset(localTime, TorontoTime.Zone.GetUtcOffset(localTime));
-        var local = transitous.PlanAsync(from, to, time, LocalModes, cancellationToken);
-        var all = transitous.PlanAsync(from, to, time, modes: null, cancellationToken);
+        var target = arriveBy ? time - ArrivalPlan.Margin : time;
+        var local = transitous.PlanAsync(from, to, target, arriveBy, LocalModes, cancellationToken);
+        var all = transitous.PlanAsync(from, to, target, arriveBy, modes: null, cancellationToken);
         await Task.WhenAll(local, all);
 
-        var localOptions = Rank(local.Result, time).Take(MaxLocalOptions).ToList();
-        var regionalOptions = Rank(all.Result, time)
+        // Compared with the best trip, because some places have a train only once an hour.
+        var earliestArrival = local.Result.Concat(all.Result)
+            .Where(itinerary => itinerary.Legs.Any(leg => leg.RouteId is not null))
+            .Select(itinerary => itinerary.EndTime)
+            .DefaultIfEmpty(target)
+            .Max() - MaxEarlier;
+        TimeOnly? arrival = arriveBy ? TimeOnly.FromDateTime(localTime) : null;
+        var localOptions = Rank(local.Result, target, arrival, earliestArrival).Take(MaxLocalOptions).ToList();
+        var regionalOptions = Rank(all.Result, target, arrival, earliestArrival)
             .Where(option => localOptions.All(other => GetKey(other) != GetKey(option)))
             .Where(option => option.Lines.Any(line => !IsTtc(line)))
             .Take(MaxRegionalOptions);
         return localOptions.Concat(regionalOptions).OrderBy(GetCost).ToList();
     }
 
-    /// <summary>Keeps the quickest departure for each combination of lines.</summary>
-    private static IEnumerable<RouteOption> Rank(IEnumerable<TransitousItinerary> itineraries, DateTimeOffset time) => itineraries
-        .Where(itinerary => itinerary.StartTime - time < MaxWait)
-        .Select(ToOption)
+    /// <summary>Keeps one departure for each combination of lines: the last to arrive on time, or else the quickest.</summary>
+    private static IEnumerable<RouteOption> Rank(
+        IEnumerable<TransitousItinerary> itineraries, DateTimeOffset time, TimeOnly? arriveBy, DateTimeOffset earliestArrival) => itineraries
+        .Where(itinerary => (itinerary.StartTime - time).Duration() < MaxWait)
+        .Where(itinerary => arriveBy is null || itinerary.EndTime >= earliestArrival)
+        .OrderByDescending(itinerary => arriveBy is null ? default : itinerary.StartTime)
+        .Select(itinerary => ToOption(itinerary, arriveBy))
         // A commute can hold each line only once.
         .Where(option => option.Lines.Count > 0 && option.Lines.DistinctBy(line => line.Id).Count() == option.Lines.Count)
         .GroupBy(GetKey)
-        .Select(group => group.MinBy(option => option.Minutes)!)
+        .Select(group => arriveBy is null ? group.MinBy(option => option.Minutes)! : group.First())
         .OrderBy(GetCost);
 
     private static bool UsesTtc(RouteOption option) => option.Lines.Any(IsTtc);
@@ -105,10 +123,27 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
     private static double GetCost(RouteOption option) =>
         option.Minutes + (6 * (option.Lines.Count - 1)) + (0.5 * option.WalkMinutes);
 
-    private static RouteOption ToOption(TransitousItinerary itinerary) => new(
-        ToMinutes(itinerary.Duration),
-        ToMinutes(itinerary.Legs.Where(leg => leg.Mode == "WALK").Sum(leg => leg.Duration)),
-        itinerary.Legs.Where(leg => leg.RouteId is not null).Select(ToLine).ToList());
+    private static RouteOption ToOption(TransitousItinerary itinerary, TimeOnly? arriveBy)
+    {
+        var option = new RouteOption(
+            ToMinutes(itinerary.Duration),
+            ToMinutes(itinerary.Legs.Where(leg => leg.Mode == "WALK").Sum(leg => leg.Duration)),
+            itinerary.Legs.Where(leg => leg.RouteId is not null).Select(ToLine).ToList());
+        if (arriveBy is not { } time || option.Lines.Count == 0)
+        {
+            return option;
+        }
+
+        var walk = ToMinutes(itinerary.Legs.TakeWhile(leg => leg.RouteId is null).Sum(leg => leg.Duration));
+        var ride = ToMinutes(itinerary.Legs.First(leg => leg.RouteId is not null).Duration);
+        return option with
+        {
+            LeaveAt = Format(TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(itinerary.StartTime, TorontoTime.Zone).DateTime)),
+            Arrival = new ArrivalPlanDto(Format(time), walk, ride, Math.Max(option.Minutes - walk - ride, 0)),
+        };
+    }
+
+    private static string Format(TimeOnly time) => time.ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);
 
     private static CommuteLineDto ToLine(TransitousLeg leg)
     {

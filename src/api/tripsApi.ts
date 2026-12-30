@@ -1,4 +1,4 @@
-import type { Coordinates, Place, RouteOption } from "@/trips/types";
+import type { Coordinates, Place, RouteOption, TripTime } from "@/trips/types";
 
 import { send } from "./client";
 
@@ -11,12 +11,12 @@ export async function findPlaces(text: string): Promise<Place[]> {
 export async function findRoutes(
   from: Coordinates,
   to: Coordinates,
-  leaveAt: string,
+  when: TripTime,
 ): Promise<RouteOption[]> {
   const response = await send("POST", "/routes/search", {
     from: { lat: from.lat, lon: from.lon },
     to: { lat: to.lat, lon: to.lon },
-    leaveAt,
+    [when.kind === "arrive" ? "arriveBy" : "leaveAt"]: when.time,
   });
   return response.json();
 }

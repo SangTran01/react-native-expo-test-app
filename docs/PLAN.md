@@ -1,6 +1,6 @@
 # Commute Alerts: plan
 
-An app that watches your TTC and GO commute and stays silent unless something is wrong.
+An app that watches your TTC and GO commute and stays silent unless something is wrong, or it's time to leave and you asked for a reminder.
 
 Other apps already send alerts for a line. This one judges a whole commute (every line on it, plus the weather) on the days and at the times you travel, and gives one answer: leave as usual, or allow extra time.
 
@@ -20,8 +20,8 @@ TTC, GO, weather  →  .NET server  →  Expo push service  →  phone
 | Screen | Purpose |
 |---|---|
 | Today | The answer for the next commute, then the status of each line and the weather |
-| Commutes | Saved commutes, each with an on/off switch |
-| Add or edit commute | Start, destination and a suggested route (or lines chosen by hand), then days, departure window and name |
+| Commutes | Saved commutes, each with an on/off switch and a way to edit it |
+| Add or edit commute | Start, destination, when to arrive or leave, and a suggested route (or lines chosen by hand), then days, a reminder and a name |
 | Alerts | What was sent and why |
 
 Every screen needs loading, empty, error and offline states.
@@ -39,6 +39,16 @@ The times come from about 2,700 recorded subway and streetcar problems. Half of 
 
 Version one says "Line 1 is delayed, consider leaving early". It gives a number of minutes only if the feed does.
 
+## When to leave
+
+A commute can be planned by when to arrive. The timetable gives the usual time to leave, with 5 minutes to spare. Shortly before, the TTC's live streetcar and bus times adjust it.
+
+The margins come from 25 minutes of predictions recorded on a weekday afternoon. Ten minutes ahead, the 510 was typically 1.1 minutes out, and within 3.1 minutes nine times in ten. About a fifth of Line 2's predictions disappeared before the train came, so the subway uses the timetable. Rush hour still needs checking.
+
+Changing the arrival time of a saved commute moves the time to leave by the same amount, because the start isn't stored and so the trip can't be looked up again. Choosing the route again checks the timetable.
+
+The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time.
+
 ## Data sources
 
 | Source | Status |
@@ -53,9 +63,10 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 - [x] **1. Record TTC alerts.** Log when each alert opens, changes and clears.
 - [x] **2. Check the recordings.** Subway and streetcar delays appear. An alert's direction is only in its wording, and fewer than half name one.
 - [x] **3. Commutes API.** Saves commutes for a device and reports the current state of each line.
-- [ ] **4. App screens.** Today, Commutes and Add commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Still to do: edit a commute, keep the last results for offline use, and add Alerts.
+- [ ] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Still to do: keep the last results for offline use, and add Alerts.
 - [ ] **5. Weather, then GO** once the key arrives.
-- [ ] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Still to do: make a development build and check them on a phone.
+- [x] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Checked on an iPhone with a real closure.
+- [ ] **6a. Smart leave time.** Plans a trip by when to arrive, and reminds people when to leave. Still to do: check the live times at rush hour.
 - [ ] **7. Release.** Host the server, then add an icon, dark mode and data credits.
 
 ## Open questions

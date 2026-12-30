@@ -57,7 +57,8 @@ export function NotificationsCard() {
         <View style={styles.text}>
           <Text style={styles.title}>Notifications</Text>
           <Text style={styles.detail}>
-            Hear about problems from 30 minutes before you leave.
+            Problems from 30 minutes before you leave, and any reminders you
+            set.
           </Text>
         </View>
         <Switch

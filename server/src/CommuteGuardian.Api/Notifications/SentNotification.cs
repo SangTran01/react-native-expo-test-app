@@ -12,6 +12,9 @@ public sealed class SentNotification
 
     public required DateTime SentAt { get; init; }
 
+    /// <summary>Whether it said when to leave. Each trip gets one of these at most.</summary>
+    public bool IsReminder { get; init; }
+
     public required string Title { get; init; }
 
     public required string Body { get; init; }

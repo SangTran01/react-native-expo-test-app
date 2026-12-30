@@ -1,3 +1,4 @@
+import { toMinutes, toTimeString } from "./time";
 import type { Commute, Weekday } from "./types";
 
 export type NextCommute = {
@@ -37,16 +38,4 @@ export function findNextCommute(
     }
   }
   return null;
-}
-
-function toMinutes(time: string): number {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + minutes;
-}
-
-/** Formats a local time as "07:45". */
-export function toTimeString(date: Date): string {
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
 }

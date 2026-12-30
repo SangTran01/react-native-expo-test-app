@@ -22,14 +22,16 @@ public sealed class TransitousClient(HttpClient http)
         await http.GetFromJsonAsync<List<TransitousMatch>>(
             $"v1/geocode?text={Uri.EscapeDataString(text)}&place={Toronto}&placeBias=5&numResults=20", cancellationToken) ?? [];
 
+    /// <param name="arriveBy">Whether the time is when to arrive, not when to leave.</param>
     /// <param name="modes">Such as "SUBWAY,TRAM", or null for every kind of transit.</param>
     public async Task<List<TransitousItinerary>> PlanAsync(
-        Coordinates from, Coordinates to, DateTimeOffset leaveAt, string? modes, CancellationToken cancellationToken)
+        Coordinates from, Coordinates to, DateTimeOffset time, bool arriveBy, string? modes, CancellationToken cancellationToken)
     {
         // Routed transfers are needed for walks that the timetable data leaves out, such as
         // from the 510 platform to Line 2 at Spadina Station.
-        var url = $"v6/plan?fromPlace={Format(from)}&toPlace={Format(to)}&time={leaveAt.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}"
+        var url = $"v6/plan?fromPlace={Format(from)}&toPlace={Format(to)}&time={time.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}"
             + "&searchWindow=3600&useRoutedTransfers=true&detailedLegs=false"
+            + (arriveBy ? "&arriveBy=true" : "")
             + (modes is null ? "" : $"&transitModes={modes}");
         return (await http.GetFromJsonAsync<TransitousPlan>(url, cancellationToken))?.Itineraries ?? [];
     }
@@ -46,7 +48,10 @@ public sealed record TransitousArea(string Name, double AdminLevel, bool Default
 public sealed record TransitousPlan(List<TransitousItinerary>? Itineraries);
 
 /// <param name="Duration">In seconds, like the duration of each leg.</param>
-public sealed record TransitousItinerary(int Duration, DateTimeOffset StartTime, List<TransitousLeg> Legs);
+public sealed record TransitousItinerary(int Duration, DateTimeOffset StartTime, List<TransitousLeg> Legs)
+{
+    public DateTimeOffset EndTime => StartTime.AddSeconds(Duration);
+}
 
 public sealed record TransitousLeg(
     string Mode,

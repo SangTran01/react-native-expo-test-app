@@ -1,20 +1,25 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { formatDay, formatWindow } from "@/commutes/format";
+import { formatDay, formatTime, formatWindow } from "@/commutes/format";
 import { formatLine } from "@/commutes/lines";
 import type { NextCommute } from "@/commutes/nextCommute";
-import type { LineReport } from "@/commutes/types";
+import type { Commute, LeaveTime, LineReport } from "@/commutes/types";
 import { colors } from "@/theme";
 
 import { Badge } from "./Badge";
 import { Icon, IconCircle, type IconName } from "./Icon";
 
-type Props = { next: NextCommute; lines: LineReport[] };
+type Props = {
+  next: NextCommute;
+  lines: LineReport[];
+  /** Null unless the commute was planned to arrive on time and starts shortly. */
+  leave: LeaveTime | null;
+};
 
 /** The one-glance answer: is this commute OK? */
-export function AnswerCard({ next, lines }: Props) {
+export function AnswerCard({ next, lines, leave }: Props) {
   const { commute, daysAway, weekday, isSoon } = next;
-  const { color, dark, icon, answer, detail } = getAnswer(lines, isSoon);
+  const { color, dark, icon, answer, detail } = getAnswer(lines, next, leave);
 
   return (
     <View
@@ -43,8 +48,7 @@ export function AnswerCard({ next, lines }: Props) {
       <View style={styles.time}>
         <Icon name="clock" size={16} color={colors.onStatus} />
         <Text style={styles.timeText}>
-          {formatDay(daysAway, weekday)},{" "}
-          {formatWindow(commute.leaveFrom, commute.leaveUntil)}
+          {formatDay(daysAway, weekday)}, {formatPlan(commute, isSoon)}
         </Text>
       </View>
     </View>
@@ -59,8 +63,23 @@ type Answer = {
   detail: string;
 };
 
+/** Formats a commute's time, such as "leave by 8:04 AM, arrive by 8:45 AM". */
+function formatPlan(
+  { leaveFrom, leaveUntil, arrival }: Commute,
+  isSoon: boolean,
+): string {
+  if (!arrival) return formatWindow(leaveFrom, leaveUntil);
+  const arrive = `arrive by ${formatTime(arrival.arriveBy)}`;
+  // The answer above gives the time to leave once it's nearly time.
+  return isSoon ? arrive : `leave by ${formatTime(leaveFrom)}, ${arrive}`;
+}
+
 /** Gives advice only when it's nearly time to leave, since problems come and go. */
-function getAnswer(lines: LineReport[], isSoon: boolean): Answer {
+function getAnswer(
+  lines: LineReport[],
+  { commute, isSoon }: NextCommute,
+  leave: LeaveTime | null,
+): Answer {
   const problems = lines.filter((line) => line.status === "problem");
   const unavailable = lines.filter((line) => line.status === "unavailable");
 
@@ -70,7 +89,26 @@ function getAnswer(lines: LineReport[], isSoon: boolean): Answer {
       dark: colors.problemDark,
       icon: "problem",
       answer: isSoon ? "Consider leaving early" : "Problems right now",
-      detail: `Affected: ${problems.map(formatLine).join(", ")}`,
+      detail: `Affected: ${problems.map(formatLine).join(", ")}${
+        isSoon && commute.arrival
+          ? `. You usually leave by ${formatTime(commute.leaveFrom)}.`
+          : ""
+      }`,
+    };
+  }
+  const leaveBy = `Leave by ${formatTime(leave?.leaveAt ?? commute.leaveFrom)}`;
+  if (
+    isSoon &&
+    commute.arrival &&
+    leave?.arriveAt &&
+    leave.arriveAt > commute.arrival.arriveBy
+  ) {
+    return {
+      color: colors.problem,
+      dark: colors.problemDark,
+      icon: "clock",
+      answer: leaveBy,
+      detail: `You may be late, arriving about ${formatTime(leave.arriveAt)}`,
     };
   }
   if (unavailable.length > 0) {
@@ -79,10 +117,23 @@ function getAnswer(lines: LineReport[], isSoon: boolean): Answer {
       dark: colors.unknownDark,
       icon: "unknown",
       answer:
-        unavailable.length === lines.length
-          ? "Can’t check this commute"
-          : "No known problems",
+        isSoon && commute.arrival
+          ? leaveBy
+          : unavailable.length === lines.length
+            ? "Can’t check this commute"
+            : "No known problems",
       detail: `No live data: ${unavailable.map(formatLine).join(", ")}`,
+    };
+  }
+  if (isSoon && commute.arrival) {
+    return {
+      color: colors.ok,
+      dark: colors.okDark,
+      icon: "check",
+      answer: leaveBy,
+      detail: leave?.arriveAt
+        ? `No problems found, arriving about ${formatTime(leave.arriveAt)}`
+        : "No problems found",
     };
   }
   return {

@@ -1,0 +1,379 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
+using CommuteGuardian.Api.Notifications;
+using CommuteGuardian.Api.Reports;
+using Google.Protobuf;
+using Microsoft.Extensions.DependencyInjection;
+using TransitRealtime;
+
+namespace CommuteGuardian.Tests;
+
+public sealed class LeaveTimeTests : IDisposable
+{
+    // The timetable says to leave at 8:04, get the 510 at 8:08, and arrive at 8:40.
+    private static readonly CommuteRequest ToWork = new(
+        "To work",
+        [new("ttc-510", "northbound", StopIds: ["100", "150", "200"]), new("ttc-2", "westbound")],
+        [1, 2, 3, 4, 5],
+        "08:04",
+        "08:34",
+        Arrival: new("08:45", WalkMinutes: 4, RideMinutes: 10, RestMinutes: 22),
+        RemindMinutes: 10);
+
+    private readonly Clock _clock = new();
+    private readonly List<JsonElement> _sent = [];
+    private readonly ApiFactory _factory;
+    private readonly HttpClient _phone;
+    private int _reads;
+
+    public LeaveTimeTests()
+    {
+        _factory = new ApiFactory
+        {
+            Clock = _clock,
+            Expo = request =>
+            {
+                if (request.RequestUri!.AbsolutePath.EndsWith("/getReceipts", StringComparison.Ordinal))
+                {
+                    return Json("""{"data":{}}""");
+                }
+
+                _sent.Add(JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStream()));
+                return Json("""{"data":{"status":"ok","id":"t1"}}""");
+            },
+        };
+        _phone = _factory.CreateDevice(new string('a', 43));
+        SetTime("07:54");
+        SetLiveTimes();
+    }
+
+    public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task Keeps_the_plan_with_the_commute()
+    {
+        var saved = await SaveAsync();
+        Assert.Equal((ToWork.Arrival, 10), (saved.Arrival, saved.RemindMinutes));
+
+        var changed = ToWork with { Arrival = ToWork.Arrival! with { ArriveBy = "09:00" }, RemindMinutes = null };
+        (await _phone.PutAsJsonAsync($"/api/commutes/{saved.Id}", changed)).EnsureSuccessStatusCode();
+
+        var listed = Assert.Single((await _phone.GetFromJsonAsync<List<CommuteResponse>>("/api/commutes"))!);
+        Assert.Equal((changed.Arrival, null), (listed.Arrival, listed.RemindMinutes));
+
+        (await _phone.PutAsJsonAsync($"/api/commutes/{saved.Id}", ToWork with { Arrival = null })).EnsureSuccessStatusCode();
+        Assert.Null((await _phone.GetFromJsonAsync<List<CommuteResponse>>("/api/commutes"))![0].Arrival);
+    }
+
+    [Theory]
+    [InlineData("08:04", 4, 10)]
+    [InlineData("soon", 4, 10)]
+    [InlineData("08:45", -1, 10)]
+    [InlineData("08:45", 4, 0)]
+    [InlineData("08:45", 4, 21)]
+    public async Task Rejects_a_plan_that_makes_no_sense(string arriveBy, int walk, int remind)
+    {
+        var response = await _phone.PostAsJsonAsync(
+            "/api/commutes", ToWork with { Arrival = new(arriveBy, walk, 10, 22), RemindMinutes = remind });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    // On time: leave in time to be at the stop two minutes early.
+    [InlineData("08:00 08:08 08:16", "08:02", "08:40", "08:08")]
+    // Two minutes late still leaves enough to spare.
+    [InlineData("08:02 08:10 08:18", "08:04", "08:42", "08:10")]
+    // Any later doesn't, so take the one before.
+    [InlineData("08:03 08:11 08:19", "07:57", "08:35", "08:03")]
+    // Nothing gets there in time, so take the next one.
+    [InlineData("08:20 08:30", "08:14", "08:52", "08:20")]
+    // One that can't be reached any more doesn't count.
+    [InlineData("07:58 08:20", "08:14", "08:52", "08:20")]
+    // Without live times, use the timetable.
+    [InlineData("", "08:04", null, null)]
+    public async Task Finds_the_last_streetcar_that_is_on_time(string due, string leaveAt, string? arriveAt, string? boardAt)
+    {
+        var commute = await SaveAsync();
+        SetLiveTimes(due.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Equal(new LeaveReport(leaveAt, arriveAt, boardAt), await GetLeaveAsync(commute));
+    }
+
+    [Fact]
+    public async Task Uses_the_live_time_for_getting_off()
+    {
+        var commute = await SaveAsync();
+        // Slow traffic: the ride takes 15 minutes, not 10, so only the earlier one is on time.
+        SetFeed(Vehicle("510", ("100", "08:00"), ("200", "08:15")), Vehicle("510", ("100", "08:08"), ("200", "08:23")));
+
+        Assert.Equal(new LeaveReport("07:54", "08:37", "08:00"), await GetLeaveAsync(commute));
+    }
+
+    [Fact]
+    public async Task Ignores_vehicles_that_are_no_use()
+    {
+        var commute = await SaveAsync();
+        var cancelled = Vehicle("510", ("100", "08:08"), ("200", "08:18"));
+        cancelled.TripUpdate.Trip.ScheduleRelationship = TripDescriptor.Types.ScheduleRelationship.Canceled;
+        var skipping = Vehicle("510", ("100", "08:08"), ("200", "08:18"));
+        skipping.TripUpdate.StopTimeUpdate[0].ScheduleRelationship =
+            TripUpdate.Types.StopTimeUpdate.Types.ScheduleRelationship.Skipped;
+        SetFeed(
+            cancelled,
+            skipping,
+            Vehicle("511", ("100", "08:08"), ("200", "08:18")),
+            Vehicle("510", ("999", "08:08")));
+
+        Assert.Equal(new LeaveReport("08:04", null, null), await GetLeaveAsync(commute));
+    }
+
+    [Theory]
+    [InlineData("old")]
+    [InlineData("down")]
+    [InlineData("broken")]
+    public async Task Falls_back_to_the_timetable_when_the_feed_is_no_good(string problem)
+    {
+        var commute = await SaveAsync();
+        SetLiveTimes("08:03");
+        var good = _factory.LiveTrips;
+        _factory.LiveTrips = problem switch
+        {
+            "down" => _ => new HttpResponseMessage(HttpStatusCode.BadGateway),
+            "broken" => _ => new HttpResponseMessage { Content = new ByteArrayContent([255, 255, 255]) },
+            _ => good,
+        };
+        if (problem == "old")
+        {
+            _clock.Now = _clock.Now.AddMinutes(4);
+        }
+
+        Assert.Equal(new LeaveReport("08:04", null, null), await GetLeaveAsync(commute));
+    }
+
+    [Fact]
+    public async Task Reads_live_times_only_when_they_can_help()
+    {
+        var commute = await SaveAsync();
+        SetLiveTimes("08:08");
+
+        SetTime("07:33");
+        Assert.Null(await GetLeaveAsync(commute));
+        SetTime("07:37");
+        Assert.Equal(new LeaveReport("08:04", null, null), await GetLeaveAsync(commute));
+        Assert.Equal(0, _reads);
+
+        SetTime("07:54");
+        SetLiveTimes("08:08");
+        await GetLeaveAsync(commute);
+        await GetLeaveAsync(commute);
+        Assert.Equal(1, _reads);
+    }
+
+    [Fact]
+    public async Task Reminds_once_before_leaving()
+    {
+        await SaveAsync();
+        SetLiveTimes("08:00", "08:08", "08:16");
+
+        SetTime("07:51");
+        await RunAsync();
+        Assert.Empty(_sent);
+
+        SetTime("07:52");
+        await RunAsync();
+        await RunAsync();
+
+        AssertSent("🚶 Leave by 8:02 AM", "To work · arrive by 8:45 AM", "510 Spadina is due at 8:08 AM. No problems reported.");
+    }
+
+    [Fact]
+    public async Task Says_so_when_it_is_late_already()
+    {
+        await SaveAsync();
+        SetTime("08:13");
+        SetLiveTimes("08:20");
+
+        await RunAsync();
+
+        AssertSent("🚶 Leave now", "To work · arriving about 8:52 AM", "510 Spadina is due at 8:20 AM. No problems reported.");
+    }
+
+    [Fact]
+    public async Task Mentions_a_problem_instead_of_saying_all_is_well()
+    {
+        await SaveAsync();
+        SetTime("07:50");
+        await RecordAsync(new TransitAlert(
+            "a", "Line 2: Delays westbound at Pape station.", "", "SignificantDelays", "UnknownCause", ["2"], [], null, null));
+
+        SetTime("07:54");
+        await RunAsync();
+        // The reminder already told them, so there is no separate warning.
+        await RunAsync();
+
+        AssertSent("⚠️ Consider leaving early", "To work · usually leave by 8:04 AM", "Line 2: Delays westbound at Pape station.");
+    }
+
+    [Fact]
+    public async Task Still_reminds_after_warning_about_a_problem()
+    {
+        await SaveAsync();
+        SetTime("07:36");
+        await RecordAsync(new TransitAlert(
+            "a", "Line 2: Delays westbound at Pape station.", "", "SignificantDelays", "UnknownCause", ["2"], [], null, null));
+        SetTime("07:38");
+        await RunAsync();
+        Assert.Single(_sent);
+
+        SetTime("07:54");
+        await RecordAsync();
+        await RunAsync();
+
+        Assert.Equal(2, _sent.Count);
+        Assert.Equal("🚶 Leave by 8:04 AM", _sent[1].GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Admits_when_it_could_not_check_for_problems()
+    {
+        await SaveAsync();
+
+        await RunAsync(alertsAreCurrent: false);
+
+        AssertSent("🚶 Leave by 8:04 AM", "To work · arrive by 8:45 AM", "Couldn’t check for problems.");
+    }
+
+    [Fact]
+    public async Task Reminds_about_a_chosen_time_too()
+    {
+        await SaveAsync(ToWork with { Arrival = null, Lines = [new("ttc-2"), new("go-barrie")] });
+
+        await RunAsync();
+
+        AssertSent("🚶 Leave at 8:04 AM", "To work", "No problems reported on the TTC. No live data for Barrie GO.");
+    }
+
+    [Theory]
+    [InlineData("08:14", 1)]
+    [InlineData("08:15", 0)]
+    public async Task Skips_a_reminder_that_is_far_too_late(string time, int expected)
+    {
+        await SaveAsync(ToWork with { Arrival = null });
+        SetTime(time);
+
+        await RunAsync();
+
+        Assert.Equal(expected, _sent.Count);
+    }
+
+    [Theory]
+    [InlineData("15:00", 2)]
+    [InlineData("08:04", 1)]
+    public async Task Reminds_again_only_if_the_trip_moves_to_another_time(string leaveFrom, int expected)
+    {
+        var commute = await SaveAsync(ToWork with { Arrival = null });
+        await RunAsync();
+        Assert.Single(_sent);
+
+        var changed = ToWork with { Name = "Errand", Arrival = null, LeaveFrom = leaveFrom, LeaveUntil = "15:30" };
+        (await _phone.PutAsJsonAsync($"/api/commutes/{commute.Id}", changed)).EnsureSuccessStatusCode();
+        SetTime(leaveFrom == "15:00" ? "14:50" : "07:55");
+        await RunAsync();
+        await RunAsync();
+
+        Assert.Equal(expected, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Sends_no_reminder_unless_asked()
+    {
+        await SaveAsync(ToWork with { RemindMinutes = null });
+
+        await RunAsync();
+
+        Assert.Empty(_sent);
+    }
+
+    private void AssertSent(string title, string subtitle, string body)
+    {
+        var message = Assert.Single(_sent);
+        Assert.Equal(
+            (title, subtitle, body),
+            (message.GetProperty("title").GetString(), message.GetProperty("subtitle").GetString(), message.GetProperty("body").GetString()));
+    }
+
+    private async Task<CommuteResponse> SaveAsync(CommuteRequest? commute = null)
+    {
+        (await _phone.PutAsJsonAsync("/api/push-token", new PushTokenRequest("ExponentPushToken[phone]"))).EnsureSuccessStatusCode();
+        var response = await _phone.PostAsJsonAsync("/api/commutes", commute ?? ToWork);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<CommuteResponse>())!;
+    }
+
+    private async Task<LeaveReport?> GetLeaveAsync(CommuteResponse commute)
+    {
+        var report = await _phone.GetFromJsonAsync<JsonElement>($"/api/commutes/{commute.Id}/report");
+        return report.GetProperty("leave").Deserialize<LeaveReport>(JsonSerializerOptions.Web);
+    }
+
+    private async Task RecordAsync(params TransitAlert[] alerts)
+    {
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AlertRecorder>().RecordAsync(alerts, _clock.Now.UtcDateTime);
+    }
+
+    private async Task RunAsync(bool alertsAreCurrent = true)
+    {
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(alertsAreCurrent);
+    }
+
+    /// <summary>Has a 510 reach the first stop at each time. Where it gets off is left out, as it can be in the feed.</summary>
+    private void SetLiveTimes(params string[] times) =>
+        SetFeed(times.Select(time => Vehicle("510", ("100", time), ("150", time))).ToArray());
+
+    private void SetFeed(params FeedEntity[] vehicles)
+    {
+        var feed = new FeedMessage
+        {
+            Header = new FeedHeader { GtfsRealtimeVersion = "2.0", Timestamp = (ulong)_clock.Now.ToUnixTimeSeconds() },
+        };
+        feed.Entity.AddRange(vehicles);
+        var bytes = feed.ToByteArray();
+        _factory.LiveTrips = _ =>
+        {
+            _reads++;
+            return new HttpResponseMessage { Content = new ByteArrayContent(bytes) };
+        };
+    }
+
+    private static FeedEntity Vehicle(string route, params (string Stop, string Time)[] stops)
+    {
+        var trip = new TripUpdate { Trip = new TripDescriptor { TripId = Guid.NewGuid().ToString(), RouteId = route } };
+        trip.StopTimeUpdate.AddRange(stops.Select(stop => new TripUpdate.Types.StopTimeUpdate
+        {
+            StopId = stop.Stop,
+            Arrival = new TripUpdate.Types.StopTimeEvent { Time = At(stop.Time).ToUnixTimeSeconds() },
+        }));
+        return new FeedEntity { Id = trip.Trip.TripId, TripUpdate = trip };
+    }
+
+    private void SetTime(string torontoTime) => _clock.Now = At(torontoTime);
+
+    // A Monday in winter, when Toronto is five hours behind UTC.
+    private static DateTimeOffset At(string torontoTime) =>
+        new DateTimeOffset(new DateOnly(2027, 1, 11), TimeOnly.Parse(torontoTime), TimeSpan.FromHours(-5)).ToUniversalTime();
+
+    private static HttpResponseMessage Json(string body) => new() { Content = new StringContent(body, null, "application/json") };
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

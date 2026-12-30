@@ -23,6 +23,10 @@ export default function RootLayout() {
             name="add-commute"
             options={{ presentation: "modal", title: "Add commute" }}
           />
+          <Stack.Screen
+            name="edit-commute"
+            options={{ presentation: "modal", title: "Edit commute" }}
+          />
         </Stack>
         <StatusBar style="auto" />
       </NotificationsProvider>

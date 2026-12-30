@@ -18,14 +18,20 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddOptions<TtcFeedOptions>()
     .BindConfiguration("TtcFeed")
     .Validate(
-        feed => feed.AlertsUrl is not null && feed.PollInterval >= TimeSpan.FromSeconds(30),
-        "TtcFeed needs an AlertsUrl and a PollInterval of at least 30 seconds.")
+        feed => feed.AlertsUrl is not null && feed.TripsUrl is not null && feed.PollInterval >= TimeSpan.FromSeconds(30),
+        "TtcFeed needs an AlertsUrl, a TripsUrl and a PollInterval of at least 30 seconds.")
     .ValidateOnStart();
 builder.Services.AddHttpClient<TtcFeedClient>(http =>
 {
     http.Timeout = TimeSpan.FromSeconds(20);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteAlerts/1.0");
 });
+builder.Services.AddHttpClient(LiveTripFeed.ClientName, http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(12);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteAlerts/1.0");
+});
+builder.Services.AddSingleton<LiveTripFeed>();
 builder.Services.AddHttpClient<TransitousClient>(http =>
 {
     var transitous = builder.Configuration.GetRequiredSection("Transitous").Get<TransitousOptions>()!;
@@ -50,6 +56,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PollStatus>();
 builder.Services.AddScoped<AlertRecorder>();
 builder.Services.AddScoped<CommuteReporter>();
+builder.Services.AddScoped<LeaveTimeEstimator>();
 builder.Services.AddHostedService<AlertPollingService>();
 builder.Services.AddAuthentication(DeviceAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, null);

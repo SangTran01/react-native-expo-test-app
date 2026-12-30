@@ -1,7 +1,7 @@
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { StyleSheet, Text, View } from "react-native";
 
-import { toTimeString } from "@/commutes/nextCommute";
+import { toTimeString } from "@/commutes/time";
 import { colors } from "@/theme";
 
 import { IconCircle } from "./Icon";

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { capitalize } from "@/commutes/format";
+import { capitalize, formatTime } from "@/commutes/format";
 import { getLineIcon, hasLiveData } from "@/commutes/lines";
 import type { CommuteLine, LineReport } from "@/commutes/types";
 import { colors, shared } from "@/theme";
@@ -12,10 +12,12 @@ type Props = {
   lines: LineReport[];
   /** The same lines as they were saved, which say where to get on and off. */
   stops: CommuteLine[];
+  /** When the first line is due, if live times are known. */
+  boardAt?: string | null;
 };
 
 /** The trip from first line to last stop, with what's wrong on the way. */
-export function TripTimeline({ lines, stops }: Props) {
+export function TripTimeline({ lines, stops, boardAt }: Props) {
   const destination = stops.at(-1)?.to;
   return (
     <View style={shared.card}>
@@ -47,6 +49,9 @@ export function TripTimeline({ lines, stops }: Props) {
                     .filter(Boolean)
                     .join(" ")}
                 </Text>
+              )}
+              {index === 0 && boardAt && (
+                <Text style={styles.due}>Due at {formatTime(boardAt)}</Text>
               )}
               {line.problems.map((problem) => (
                 <Text key={problem} style={styles.problem}>
@@ -107,6 +112,7 @@ const styles = StyleSheet.create({
   },
   name: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: colors.text },
   detail: { fontSize: 15, lineHeight: 21, color: colors.mutedText },
+  due: { fontSize: 15, fontWeight: "600", color: colors.accent },
   problem: {
     marginTop: 6,
     padding: 12,

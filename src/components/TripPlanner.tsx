@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 
 import { findRoutes } from "@/api/tripsApi";
 import { colors, shared } from "@/theme";
-import type { Place, RouteOption } from "@/trips/types";
+import type { Place, RouteOption, TripTime } from "@/trips/types";
 import { useSearch } from "@/trips/useSearch";
 
 import { Button } from "./Button";
@@ -13,17 +13,16 @@ import { RouteCard } from "./RouteCard";
 import { TimeRow } from "./TimeRow";
 
 type Props = {
-  /** 24-hour local time, such as "07:45". */
-  leaveFrom: string;
-  onLeaveFromChange: (leaveFrom: string) => void;
+  when: TripTime;
+  onWhenChange: (when: TripTime) => void;
   route: RouteOption | null;
   onRouteChange: (route: RouteOption | null) => void;
 };
 
 /** Finds routes between two places and lets the user choose one. */
 export function TripPlanner({
-  leaveFrom,
-  onLeaveFromChange,
+  when,
+  onWhenChange,
   route,
   onRouteChange,
 }: Props) {
@@ -31,11 +30,11 @@ export function TripPlanner({
   const [to, setTo] = useState<Place | null>(null);
 
   const search = useCallback(async () => {
-    return from && to ? findRoutes(from, to, leaveFrom) : [];
-  }, [from, to, leaveFrom]);
+    return from && to ? findRoutes(from, to, when) : [];
+  }, [from, to, when]);
   const key =
     from && to
-      ? [from.lat, from.lon, to.lat, to.lon, leaveFrom].join(",")
+      ? [from.lat, from.lon, to.lat, to.lon, when.kind, when.time].join(",")
       : null;
   const { results, error, retry } = useSearch(key, search);
 
@@ -66,9 +65,25 @@ export function TripPlanner({
         />
         <View style={styles.divider} />
         <TimeRow
-          label="Leaving at"
-          value={leaveFrom}
-          onChange={(value) => change(() => onLeaveFromChange(value))}
+          label={when.kind === "arrive" ? "Arrive by" : "Leave at"}
+          value={when.time}
+          onChange={(time) => change(() => onWhenChange({ ...when, time }))}
+        />
+        <Button
+          title={
+            when.kind === "arrive"
+              ? "Set when to leave instead"
+              : "Set when to arrive instead"
+          }
+          variant="plain"
+          onPress={() =>
+            change(() =>
+              onWhenChange({
+                ...when,
+                kind: when.kind === "arrive" ? "leave" : "arrive",
+              }),
+            )
+          }
         />
       </View>
 
@@ -108,7 +123,7 @@ export function TripPlanner({
 
       <Text style={shared.note}>
         Your start and destination are sent to Transitous to find routes. Only
-        the lines and stops are saved. Routes by{" "}
+        the lines, stops and travel times are saved. Routes by{" "}
         <Text
           accessibilityRole="link"
           onPress={() => Linking.openURL("https://transitous.org/sources/")}

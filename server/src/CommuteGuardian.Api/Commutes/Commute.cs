@@ -20,7 +20,36 @@ public sealed class Commute
 
     public required TimeOnly LeaveUntil { get; set; }
 
+    /// <summary>Set if the trip was planned to arrive by a certain time. <see cref="LeaveFrom"/> is then the usual time to leave.</summary>
+    public ArrivalPlan? Arrival { get; set; }
+
+    /// <summary>How long before leaving to send a reminder, or null to hear only about problems.</summary>
+    public int? RemindMinutes { get; set; }
+
     public required bool Enabled { get; set; }
 
     public required DateTime CreatedAt { get; init; }
+
+    // In 2,700 recorded TTC problems, most were over within 30 minutes.
+    // Warning earlier than this mostly adds alerts that no longer matter on departure.
+    private static readonly TimeSpan WatchBefore = TimeSpan.FromMinutes(30);
+
+    /// <summary>Returns the day of the trip that is under way or about to start, or null if there is none.</summary>
+    public DateOnly? GetTravelDate(DateTime localNow)
+    {
+        // A trip just after midnight is watched from the day before.
+        var today = DateOnly.FromDateTime(localNow);
+        foreach (var date in new[] { today, today.AddDays(1) })
+        {
+            var weekday = date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek;
+            if (Days.Contains(weekday)
+                && localNow >= date.ToDateTime(LeaveFrom) - WatchBefore
+                && localNow <= date.ToDateTime(LeaveUntil))
+            {
+                return date;
+            }
+        }
+
+        return null;
+    }
 }

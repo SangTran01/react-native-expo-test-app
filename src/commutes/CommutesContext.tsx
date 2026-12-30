@@ -24,6 +24,7 @@ type CommutesContextValue = {
   next: NextCommute | null;
   // These save to the server and reject if that fails.
   addCommute: (commute: NewCommute) => Promise<void>;
+  updateCommute: (commute: Commute) => Promise<void>;
   setEnabled: (commute: Commute, enabled: boolean) => Promise<void>;
   deleteCommute: (id: string) => Promise<void>;
 };
@@ -64,6 +65,13 @@ export function CommutesProvider({ children }: PropsWithChildren) {
     setCommutes((current) => [...current, created]);
   }
 
+  async function updateCommute(commute: Commute) {
+    const updated = await api.replaceCommute(commute);
+    setCommutes((current) =>
+      current.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  }
+
   async function setEnabled(commute: Commute, enabled: boolean) {
     const showEnabled = (value: boolean) =>
       setCommutes((current) =>
@@ -97,6 +105,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         now,
         next: findNextCommute(commutes, now),
         addCommute,
+        updateCommute,
         setEnabled,
         deleteCommute,
       }}

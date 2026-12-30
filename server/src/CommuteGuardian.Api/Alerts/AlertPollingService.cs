@@ -23,11 +23,7 @@ public sealed class AlertPollingService(
         using var timer = new PeriodicTimer(options.Value.PollInterval, clock);
         do
         {
-            // Notifications rely on current alerts, so skip them after a failed read.
-            if (await PollAsync(stoppingToken))
-            {
-                await NotifyAsync(stoppingToken);
-            }
+            await NotifyAsync(await PollAsync(stoppingToken), stoppingToken);
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
@@ -63,12 +59,12 @@ public sealed class AlertPollingService(
         }
     }
 
-    private async Task NotifyAsync(CancellationToken stoppingToken)
+    private async Task NotifyAsync(bool alertsAreCurrent, CancellationToken stoppingToken)
     {
         try
         {
             using var scope = scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(stoppingToken);
+            await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(alertsAreCurrent, stoppingToken);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {

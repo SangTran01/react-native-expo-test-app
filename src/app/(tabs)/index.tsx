@@ -4,7 +4,8 @@ import { Text } from "react-native";
 
 import { useCommutes } from "@/commutes/CommutesContext";
 import { formatDate, formatGreeting, formatTime } from "@/commutes/format";
-import { toTimeString, type NextCommute } from "@/commutes/nextCommute";
+import type { NextCommute } from "@/commutes/nextCommute";
+import { toTimeString } from "@/commutes/time";
 import type { LineReport } from "@/commutes/types";
 import { useReport } from "@/commutes/useReport";
 import { AnswerCard } from "@/components/AnswerCard";
@@ -57,7 +58,7 @@ export default function TodayScreen() {
 }
 
 function Report({ next }: { next: NextCommute }) {
-  const { report, error, retry } = useReport(next.commute.id);
+  const { report, error, retry } = useReport(next.commute);
   const [simulating, setSimulating] = useState(false);
 
   if (!report) {
@@ -73,11 +74,15 @@ function Report({ next }: { next: NextCommute }) {
   const lines = simulating ? simulateDelay(report.lines) : report.lines;
   return (
     <>
-      <AnswerCard next={next} lines={lines} />
+      <AnswerCard next={next} lines={lines} leave={report.leave} />
       <Text accessibilityRole="header" style={shared.heading}>
         Your trip
       </Text>
-      <TripTimeline lines={lines} stops={next.commute.lines} />
+      <TripTimeline
+        lines={lines}
+        stops={next.commute.lines}
+        boardAt={report.leave?.boardAt}
+      />
       <Text style={shared.note}>
         {simulating
           ? "The delay shown is simulated."

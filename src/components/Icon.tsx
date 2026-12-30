@@ -20,6 +20,7 @@ const symbols = {
   check: symbol("checkmark", "check"),
   clock: symbol("clock.fill", "schedule"),
   delete: symbol("trash", "delete"),
+  edit: symbol("pencil", "edit"),
   lightRail: symbol("lightrail.fill", "tram"),
   location: symbol("location.fill", "my_location"),
   next: symbol("chevron.right", "chevron_right"),

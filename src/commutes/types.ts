@@ -15,6 +15,17 @@ export type CommuteLine = {
   stopIds: string[];
 };
 
+/** How long each part of a trip takes, for one planned to arrive on time. */
+export type ArrivalPlan = {
+  /** 24-hour local time, such as "08:45". */
+  arriveBy: string;
+  walkMinutes: number;
+  /** On the first line. */
+  rideMinutes: number;
+  /** From getting off the first line to arriving. */
+  restMinutes: number;
+};
+
 export type Commute = {
   id: string;
   name: string;
@@ -23,6 +34,10 @@ export type Commute = {
   /** 24-hour local time, such as "07:45". */
   leaveFrom: string;
   leaveUntil: string;
+  /** Null if the user chose when to leave. Otherwise leaveFrom is the usual time. */
+  arrival: ArrivalPlan | null;
+  /** How long before leaving to send a reminder. Null means never. */
+  remindMinutes: number | null;
   enabled: boolean;
 };
 
@@ -34,8 +49,19 @@ export type LineReport = Pick<CommuteLine, "id" | "name" | "direction"> & {
   problems: string[];
 };
 
+/** When to leave for a trip about to start, as 24-hour local times. */
+export type LeaveTime = {
+  leaveAt: string;
+  /** Null unless live times are known. */
+  arriveAt: string | null;
+  /** When the first streetcar or bus is due. Null unless live times are known. */
+  boardAt: string | null;
+};
+
 /** The state of a commute's lines right now. */
 export type CommuteReport = {
+  /** Set only for a commute planned to arrive on time, shortly before it starts. */
+  leave: LeaveTime | null;
   /** When the server last read the TTC feed. */
   checkedAt: string | null;
   lines: LineReport[];
