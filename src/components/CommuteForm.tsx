@@ -182,7 +182,13 @@ export function CommuteForm({ commute, onSave }: Props) {
     >
       <Stack.Screen
         options={{
-          headerLeft: () => <HeaderButton title="Cancel" onPress={close} />,
+          headerLeft: () => (
+            <HeaderButton
+              title="Cancel"
+              color={colors.accent}
+              onPress={close}
+            />
+          ),
         }}
       />
 
