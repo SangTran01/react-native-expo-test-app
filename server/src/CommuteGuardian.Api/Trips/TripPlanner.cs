@@ -16,6 +16,9 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
     private const int MaxLocalOptions = 4;
     private const int MaxRegionalOptions = 2;
 
+    // When a day has no trips, Transitous offers the next ones it knows, even if they are days later.
+    private static readonly TimeSpan MaxWait = TimeSpan.FromHours(12);
+
     private const string LocalModes = "SUBWAY,TRAM,BUS";
     private const string TtcPrefix = "ca-on-TTC_";
 
@@ -49,29 +52,52 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
             return [];
         }
 
+        // When the TTC changes its timetable, Transitous can drop the old one some days before the new one starts.
+        var wednesday = NextWednesday();
+        var options = await PlanAtAsync(from, to, wednesday.ToDateTime(leaveAt), cancellationToken);
+        if (!options.Any(UsesTtc))
+        {
+            var later = await PlanAtAsync(from, to, wednesday.AddDays(7).ToDateTime(leaveAt), cancellationToken);
+            if (later.Any(UsesTtc))
+            {
+                return later;
+            }
+        }
+
+        return options;
+    }
+
+    private async Task<List<RouteOption>> PlanAtAsync(
+        Coordinates from, Coordinates to, DateTime localTime, CancellationToken cancellationToken)
+    {
         // Express trains are quick but cost more, and a single search would let them
         // crowd out the TTC. So search without them too.
-        var day = NextWednesday(leaveAt);
-        var local = transitous.PlanAsync(from, to, day, LocalModes, cancellationToken);
-        var all = transitous.PlanAsync(from, to, day, modes: null, cancellationToken);
+        var time = new DateTimeOffset(localTime, TorontoTime.Zone.GetUtcOffset(localTime));
+        var local = transitous.PlanAsync(from, to, time, LocalModes, cancellationToken);
+        var all = transitous.PlanAsync(from, to, time, modes: null, cancellationToken);
         await Task.WhenAll(local, all);
 
-        var localOptions = Rank(local.Result).Take(MaxLocalOptions).ToList();
-        var regionalOptions = Rank(all.Result)
+        var localOptions = Rank(local.Result, time).Take(MaxLocalOptions).ToList();
+        var regionalOptions = Rank(all.Result, time)
             .Where(option => localOptions.All(other => GetKey(other) != GetKey(option)))
-            .Where(option => option.Lines.Any(line => !line.Id!.StartsWith("ttc-", StringComparison.Ordinal)))
+            .Where(option => option.Lines.Any(line => !IsTtc(line)))
             .Take(MaxRegionalOptions);
         return localOptions.Concat(regionalOptions).OrderBy(GetCost).ToList();
     }
 
     /// <summary>Keeps the quickest departure for each combination of lines.</summary>
-    private static IEnumerable<RouteOption> Rank(IEnumerable<TransitousItinerary> itineraries) => itineraries
+    private static IEnumerable<RouteOption> Rank(IEnumerable<TransitousItinerary> itineraries, DateTimeOffset time) => itineraries
+        .Where(itinerary => itinerary.StartTime - time < MaxWait)
         .Select(ToOption)
         // A commute can hold each line only once.
         .Where(option => option.Lines.Count > 0 && option.Lines.DistinctBy(line => line.Id).Count() == option.Lines.Count)
         .GroupBy(GetKey)
         .Select(group => group.MinBy(option => option.Minutes)!)
         .OrderBy(GetCost);
+
+    private static bool UsesTtc(RouteOption option) => option.Lines.Any(IsTtc);
+
+    private static bool IsTtc(CommuteLineDto line) => line.Id!.StartsWith("ttc-", StringComparison.Ordinal);
 
     private static string GetKey(RouteOption option) => string.Join('>', option.Lines.Select(line => line.Id));
 
@@ -150,12 +176,11 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
         place is { Lat: > 42.9 and < 44.7, Lon: > -80.7 and < -78.2 };
 
     // A normal working day, because most holidays fall on or near a weekend.
-    private DateTimeOffset NextWednesday(TimeOnly time)
+    private DateOnly NextWednesday()
     {
         var today = DateOnly.FromDateTime(clock.GetTorontoNow());
         var daysAhead = ((int)DayOfWeek.Wednesday - (int)today.DayOfWeek + 6) % 7 + 1;
-        var local = today.AddDays(daysAhead).ToDateTime(time);
-        return new DateTimeOffset(local, TorontoTime.Zone.GetUtcOffset(local));
+        return today.AddDays(daysAhead);
     }
 
     private static int ToMinutes(int seconds) => (int)Math.Round(seconds / 60.0);

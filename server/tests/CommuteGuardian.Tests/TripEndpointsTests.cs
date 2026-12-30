@@ -116,12 +116,44 @@ public sealed class TripEndpointsTests : IDisposable
 
         await _phone.PostAsJsonAsync("/api/routes/search", Trip);
 
-        Assert.Equal(2, urls.Count);
         Assert.All(urls, url => Assert.Contains("fromPlace=43.653,-79.398&", url));
-        var time = DateTimeOffset.Parse(urls[0].Split("&time=")[1].Split('&')[0]);
+        var time = GetTime(urls[0]);
         var local = TimeZoneInfo.ConvertTime(time, TimeZoneInfo.FindSystemTimeZoneById("America/Toronto"));
         Assert.Equal((DayOfWeek.Wednesday, new TimeSpan(7, 45, 0)), (local.DayOfWeek, local.TimeOfDay));
         Assert.InRange(time, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(8));
+    }
+
+    [Fact]
+    public async Task Uses_the_week_after_when_the_timetable_is_missing()
+    {
+        // Seen on 2026-12-30: with that week's timetable gone, Transitous offered night buses four days later.
+        DateTimeOffset? firstWednesday = null;
+        _factory.Transitous = request =>
+        {
+            var time = GetTime(request.RequestUri!.ToString());
+            lock (_factory)
+            {
+                firstWednesday ??= time;
+            }
+
+            return time == firstWednesday
+                ? Plan(time.AddDays(4), Itinerary(30, NightBus))
+                : Plan(time, Itinerary(44, Streetcar510, Line2));
+        };
+
+        var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip);
+
+        var option = Assert.Single((await response.Content.ReadFromJsonAsync<List<RouteOption>>())!);
+        Assert.Equal(["ttc-510", "ttc-2"], option.Lines.Select(line => line.Id));
+    }
+
+    [Fact]
+    public async Task Keeps_trips_that_never_use_the_ttc()
+    {
+        var option = Assert.Single(await PlanAsync(Itinerary(
+            50, Leg("REGIONAL_RAIL", "ca-on-Metrolinx-gotransit_1-LW", "LW", "Lakeshore West", "GO Transit", "", ("A", "x"), ("B", "y")))));
+
+        Assert.Equal("go-lakeshore-west", Assert.Single(option.Lines).Id);
     }
 
     [Fact]
@@ -169,6 +201,9 @@ public sealed class TripEndpointsTests : IDisposable
         ("Spadina Station - Westbound Platform", "ca-on-TTC_13854"),
         ("High Park Station - Westbound Platform", "ca-on-TTC_13774"));
 
+    private static object NightBus => Leg(
+        "BUS", "ca-on-TTC_300", "300", "Bloor-Danforth", "TTC", "West - 300 Bloor-Danforth", ("A", "ca-on-TTC_1"), ("B", "ca-on-TTC_2"));
+
     private static object Walk(int minutes) =>
         new { mode = "WALK", duration = minutes * 60, from = new { name = "START" }, to = new { name = "END" } };
 
@@ -191,11 +226,17 @@ public sealed class TripEndpointsTests : IDisposable
         };
     }
 
-    private static object Itinerary(int minutes, params object[] legs) => new { duration = minutes * 60, legs };
+    private static Func<DateTimeOffset, object> Itinerary(int minutes, params object[] legs) =>
+        startTime => new { duration = minutes * 60, startTime, legs };
 
-    private async Task<List<RouteOption>> PlanAsync(params object[] itineraries)
+    private static HttpResponseMessage Plan(DateTimeOffset startTime, params Func<DateTimeOffset, object>[] itineraries) =>
+        new() { Content = JsonContent.Create(new { itineraries = itineraries.Select(create => create(startTime)) }) };
+
+    private static DateTimeOffset GetTime(string url) => DateTimeOffset.Parse(url.Split("&time=")[1].Split('&')[0]);
+
+    private async Task<List<RouteOption>> PlanAsync(params Func<DateTimeOffset, object>[] itineraries)
     {
-        _factory.Transitous = _ => new HttpResponseMessage { Content = JsonContent.Create(new { itineraries }) };
+        _factory.Transitous = request => Plan(GetTime(request.RequestUri!.ToString()), itineraries);
         var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<List<RouteOption>>())!;

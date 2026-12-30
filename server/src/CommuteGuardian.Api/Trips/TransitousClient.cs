@@ -46,7 +46,7 @@ public sealed record TransitousArea(string Name, double AdminLevel, bool Default
 public sealed record TransitousPlan(List<TransitousItinerary>? Itineraries);
 
 /// <param name="Duration">In seconds, like the duration of each leg.</param>
-public sealed record TransitousItinerary(int Duration, List<TransitousLeg> Legs);
+public sealed record TransitousItinerary(int Duration, DateTimeOffset StartTime, List<TransitousLeg> Legs);
 
 public sealed record TransitousLeg(
     string Mode,
