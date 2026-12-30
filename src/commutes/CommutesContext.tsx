@@ -2,17 +2,21 @@ import {
   createContext,
   use,
   useEffect,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
+import { AppState } from "react-native";
 
 import { explainError } from "@/api/client";
 import * as api from "@/api/commutesApi";
+import { readCache, writeCache } from "@/cache/cache";
 
 import { findNextCommute, type NextCommute } from "./nextCommute";
 import type { Commute, NewCommute } from "./types";
 
 type CommutesContextValue = {
+  /** Whether there are commutes to show, which may be a copy from last time. */
   isReady: boolean;
   /** Why loading failed and what to do about it. */
   loadError: string | null;
@@ -29,22 +33,39 @@ type CommutesContextValue = {
   deleteCommute: (id: string) => Promise<void>;
 };
 
+const RETRY_MS = 30_000;
+
 const CommutesContext = createContext<CommutesContextValue | null>(null);
 
 export function CommutesProvider({ children }: PropsWithChildren) {
-  const [isReady, setIsReady] = useState(false);
+  // Null until there is something to show.
+  const [saved, setSaved] = useState(
+    () => readCache<Commute[]>("commutes")?.data ?? null,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [commutes, setCommutes] = useState<Commute[]>([]);
+  const changes = useRef(0);
   const now = useCurrentMinute();
+  const commutes = saved ?? [];
+
+  function setCommutes(change: (current: Commute[]) => Commute[]) {
+    changes.current++;
+    setSaved((current) => change(current ?? []));
+  }
 
   useEffect(() => {
     let ignore = false;
+    const changesBefore = changes.current;
     api.listCommutes().then(
       (loaded) => {
         if (ignore) return;
-        setCommutes(loaded);
-        setIsReady(true);
+        if (changes.current !== changesBefore) {
+          // Something was changed meanwhile, so this list may be out of date.
+          setAttempt((current) => current + 1);
+          return;
+        }
+        setSaved((current) => keepUnchanged(current ?? [], loaded));
+        setLoadError(null);
       },
       (error) => {
         if (!ignore) setLoadError(explainError(error));
@@ -54,6 +75,24 @@ export function CommutesProvider({ children }: PropsWithChildren) {
       ignore = true;
     };
   }, [attempt]);
+
+  useEffect(() => {
+    if (saved) writeCache("commutes", { data: saved, loadedAt: Date.now() });
+  }, [saved]);
+
+  // Catches up by itself once there is a connection again.
+  useEffect(() => {
+    if (!loadError) return;
+    const retry = () => setAttempt((current) => current + 1);
+    const timer = setInterval(retry, RETRY_MS);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") retry();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [loadError]);
 
   function reload() {
     setLoadError(null);
@@ -98,7 +137,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
   return (
     <CommutesContext
       value={{
-        isReady,
+        isReady: saved !== null,
         loadError,
         reload,
         commutes,
@@ -123,12 +162,28 @@ export function useCommutes(): CommutesContextValue {
   return value;
 }
 
+/** Keeps the same objects for commutes that are the same, so that their reports aren't loaded again. */
+function keepUnchanged(current: Commute[], loaded: Commute[]): Commute[] {
+  return loaded.map((commute) => {
+    const text = JSON.stringify(commute);
+    return current.find((item) => JSON.stringify(item) === text) ?? commute;
+  });
+}
+
 /** Keeps the next commute right while the app stays open. */
 function useCurrentMinute(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
+    const update = () => setNow(new Date());
+    const timer = setInterval(update, 60_000);
+    // The timer stops while the app is in the background.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") update();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
   }, []);
   return now;
 }

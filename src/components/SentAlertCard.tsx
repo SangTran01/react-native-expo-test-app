@@ -1,16 +1,28 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { formatClock, formatOutcome, formatReason } from "@/alerts/format";
+import { formatOutcome, formatReason } from "@/alerts/format";
 import type { SentAlert, SentProblem } from "@/alerts/types";
+import { formatClock } from "@/commutes/format";
 import { colors, shared } from "@/theme";
 
 import { Badge } from "./Badge";
 import { Icon, IconCircle } from "./Icon";
 
-type Props = { alert: SentAlert; isOpen: boolean; onToggle: () => void };
+type Props = {
+  alert: SentAlert;
+  /** When the alert was loaded, if that was too long ago to be current. */
+  outdatedSince: Date | null;
+  isOpen: boolean;
+  onToggle: () => void;
+};
 
 /** One notification, how each problem turned out, and what the TTC said. */
-export function SentAlertCard({ alert, isOpen, onToggle }: Props) {
+export function SentAlertCard({
+  alert,
+  outdatedSince,
+  isOpen,
+  onToggle,
+}: Props) {
   const hasProblems = alert.problems.length > 0;
   return (
     <Pressable
@@ -38,7 +50,7 @@ export function SentAlertCard({ alert, isOpen, onToggle }: Props) {
         <View style={styles.text}>
           <Text style={styles.title}>{alert.title}</Text>
           <Text style={styles.detail}>
-            {alert.commuteName} · {formatClock(alert.sentAt)}
+            {alert.commuteName} · {formatClock(new Date(alert.sentAt))}
           </Text>
         </View>
         {hasProblems && (
@@ -52,7 +64,12 @@ export function SentAlertCard({ alert, isOpen, onToggle }: Props) {
 
       {hasProblems ? (
         alert.problems.map((problem, index) => (
-          <Problem key={index} problem={problem} isOpen={isOpen} />
+          <Problem
+            key={index}
+            problem={problem}
+            outdatedSince={outdatedSince}
+            isOpen={isOpen}
+          />
         ))
       ) : (
         <Text style={styles.body}>{alert.body}</Text>
@@ -66,11 +83,9 @@ export function SentAlertCard({ alert, isOpen, onToggle }: Props) {
 
 function Problem({
   problem,
+  outdatedSince,
   isOpen,
-}: {
-  problem: SentProblem;
-  isOpen: boolean;
-}) {
+}: Pick<Props, "outdatedSince" | "isOpen"> & { problem: SentProblem }) {
   return (
     <View style={styles.problem}>
       <Text style={styles.body}>
@@ -78,7 +93,7 @@ function Problem({
         {problem.summary}
       </Text>
       <Badge
-        label={formatOutcome(problem)}
+        label={formatOutcome(problem, outdatedSince)}
         icon={problem.clearedAt ? "check" : "clock"}
         tone={problem.clearedAt ? "ok" : "problem"}
       />
@@ -87,7 +102,9 @@ function Problem({
           <Text style={styles.heading}>What the TTC said</Text>
           {problem.updates.map((update) => (
             <View key={update.at} style={styles.update}>
-              <Text style={styles.time}>{formatClock(update.at)}</Text>
+              <Text style={styles.time}>
+                {formatClock(new Date(update.at))}
+              </Text>
               <Text style={styles.updateText}>{update.text}</Text>
             </View>
           ))}

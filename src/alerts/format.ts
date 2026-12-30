@@ -1,5 +1,4 @@
-import { DAY_NAMES, formatDate, formatTime } from "@/commutes/format";
-import { toTimeString } from "@/commutes/time";
+import { DAY_NAMES, formatClock, formatDate } from "@/commutes/format";
 
 import type { SentAlert, SentProblem } from "./types";
 
@@ -17,19 +16,31 @@ export function groupByDay(alerts: SentAlert[], now: Date): AlertDay[] {
   return days;
 }
 
-export function formatClock(date: string): string {
-  return formatTime(toTimeString(new Date(date)));
+/** Formats a time as "at 7:58 AM", or "Tue at 7:58 AM" if it was on another day. */
+export function formatMoment(date: Date, comparedTo: Date): string {
+  const day = isSameDay(date, comparedTo)
+    ? ""
+    : `${DAY_NAMES[(date.getDay() + 6) % 7]} `;
+  return `${day}at ${formatClock(date)}`;
 }
 
-/** Formats how a problem ended, such as "Cleared at 7:58 AM, after 41 min". */
-export function formatOutcome({ startedAt, clearedAt }: SentProblem): string {
-  if (!clearedAt) return "Still going on";
+/**
+ * Formats how a problem ended, such as "Cleared at 7:58 AM, after 41 min".
+ * If the alerts are out of date, says when a problem was last known to be going on.
+ */
+export function formatOutcome(
+  { startedAt, clearedAt }: SentProblem,
+  outdatedSince: Date | null,
+): string {
+  const started = new Date(startedAt);
+  if (!clearedAt) {
+    return outdatedSince
+      ? `Still going on ${formatMoment(outdatedSince, started)}`
+      : "Still going on";
+  }
   const cleared = new Date(clearedAt);
-  const day = isSameDay(cleared, new Date(startedAt))
-    ? ""
-    : `${DAY_NAMES[(cleared.getDay() + 6) % 7]} `;
-  const minutes = (cleared.getTime() - Date.parse(startedAt)) / 60_000;
-  return `Cleared ${day}at ${formatClock(clearedAt)}, after ${formatDuration(minutes)}`;
+  const minutes = (cleared.getTime() - started.getTime()) / 60_000;
+  return `Cleared ${formatMoment(cleared, started)}, after ${formatDuration(minutes)}`;
 }
 
 export function formatReason({ minutesBefore }: SentAlert): string {

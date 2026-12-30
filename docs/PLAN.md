@@ -49,6 +49,10 @@ Changing the arrival time of a saved commute moves the time to leave by the same
 
 The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time.
 
+## Without a connection
+
+The app shows the last commutes and alerts it loaded, and says so. A report on the lines is different, because an old "no problems" could hide a new one. After 5 minutes Today stops giving an answer and says it can't check. For an hour it still shows what each line was like, with the time. Changes need a connection.
+
 ## Data sources
 
 | Source | Status |
@@ -63,7 +67,7 @@ The app never invents how long a delay will last. If there is a problem, the rem
 - [x] **1. Record TTC alerts.** Log when each alert opens, changes and clears.
 - [x] **2. Check the recordings.** Subway and streetcar delays appear. An alert's direction is only in its wording, and fewer than half name one.
 - [x] **3. Commutes API.** Saves commutes for a device and reports the current state of each line.
-- [ ] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Alerts lists what was sent. Still to do: keep the last results for offline use.
+- [x] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Alerts lists what was sent. The last results are kept on the phone for when there is no connection.
 - [ ] **5. Weather, then GO** once the key arrives.
 - [x] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Checked on an iPhone with a real closure.
 - [ ] **6a. Smart leave time.** Plans a trip by when to arrive, and reminds people when to leave. Still to do: check the live times at rush hour.

@@ -9,7 +9,10 @@ import { Badge } from "./Badge";
 import { IconCircle } from "./Icon";
 
 type Props = {
-  lines: LineReport[];
+  /** Null if the lines haven't been checked. */
+  lines: LineReport[] | null;
+  /** When the lines were checked, such as "8:02 AM", if that isn't current. */
+  checkedAt?: string;
   /** The same lines as they were saved, which say where to get on and off. */
   stops: CommuteLine[];
   /** When the first line is due, if live times are known. */
@@ -17,14 +20,15 @@ type Props = {
 };
 
 /** The trip from first line to last stop, with what's wrong on the way. */
-export function TripTimeline({ lines, stops, boardAt }: Props) {
+export function TripTimeline({ lines, checkedAt, stops, boardAt }: Props) {
   const destination = stops.at(-1)?.to;
   return (
     <View style={shared.card}>
-      {lines.map((line, index) => {
-        const isLast = index === lines.length - 1 && !destination;
-        const from = stops.find((stop) => stop.id === line.id)?.from;
-        const hasProblem = line.status === "problem";
+      {stops.map((line, index) => {
+        const isLast = index === stops.length - 1 && !destination;
+        const from = line.from;
+        const report = lines?.find((item) => item.id === line.id);
+        const hasProblem = report?.status === "problem";
         return (
           <View key={line.id} accessible style={styles.step}>
             <View style={styles.rail}>
@@ -38,7 +42,7 @@ export function TripTimeline({ lines, stops, boardAt }: Props) {
             <View style={[styles.content, !isLast && styles.spaced]}>
               <View style={styles.row}>
                 <Text style={styles.name}>{line.name}</Text>
-                <Badge {...getStatus(line)} />
+                {report && <Badge {...getStatus(report, checkedAt)} />}
               </View>
               {(line.direction || from) && (
                 <Text style={styles.detail}>
@@ -53,7 +57,7 @@ export function TripTimeline({ lines, stops, boardAt }: Props) {
               {index === 0 && boardAt && (
                 <Text style={styles.due}>Due at {formatTime(boardAt)}</Text>
               )}
-              {line.problems.map((problem) => (
+              {report?.problems.map((problem) => (
                 <Text key={problem} style={styles.problem}>
                   {problem}
                 </Text>
@@ -79,7 +83,11 @@ export function TripTimeline({ lines, stops, boardAt }: Props) {
   );
 }
 
-function getStatus(line: LineReport) {
+function getStatus(line: LineReport, checkedAt?: string) {
+  if (checkedAt && line.status !== "unavailable") {
+    const status = line.status === "problem" ? "Problem" : "No problems";
+    return { label: `${status} at ${checkedAt}`, tone: "unknown" } as const;
+  }
   if (line.status === "problem") {
     return { label: "Problem", tone: "problem" } as const;
   }

@@ -1,11 +1,10 @@
 import { router } from "expo-router";
-import { useState } from "react";
+import { useState, type PropsWithChildren } from "react";
 import { Text } from "react-native";
 
 import { useCommutes } from "@/commutes/CommutesContext";
-import { formatDate, formatGreeting, formatTime } from "@/commutes/format";
+import { formatClock, formatDate, formatGreeting } from "@/commutes/format";
 import type { NextCommute } from "@/commutes/nextCommute";
-import { toTimeString } from "@/commutes/time";
 import type { LineReport } from "@/commutes/types";
 import { useReport } from "@/commutes/useReport";
 import { AnswerCard } from "@/components/AnswerCard";
@@ -35,7 +34,7 @@ export default function TodayScreen() {
   return (
     <Screen {...heading}>
       {next ? (
-        <Report next={next} />
+        <Report next={next} now={now} />
       ) : commutes.length === 0 ? (
         <EmptyState
           icon="lightRail"
@@ -57,17 +56,34 @@ export default function TodayScreen() {
   );
 }
 
-function Report({ next }: { next: NextCommute }) {
-  const { report, error, retry } = useReport(next.commute);
+function Report({ next, now }: { next: NextCommute; now: Date }) {
+  const { commute } = next;
+  const { report, last, error, retry } = useReport(commute, now);
   const [simulating, setSimulating] = useState(false);
 
   if (!report) {
+    const checkedAt = last && formatClock(new Date(last.loadedAt));
     return (
-      <LoadingOrError
-        error={error}
-        message="Couldn’t check your commute."
-        onRetry={retry}
-      />
+      <>
+        <AnswerCard next={next} lines={null} leave={null} error={error} />
+        <Trip>
+          <TripTimeline
+            lines={error && last ? last.report.lines : null}
+            checkedAt={checkedAt ?? undefined}
+            stops={commute.lines}
+          />
+        </Trip>
+        {error && (
+          <>
+            {checkedAt && (
+              <Text style={shared.note}>
+                Last checked at {checkedAt}. Things may have changed since.
+              </Text>
+            )}
+            <Button title="Try again" onPress={retry} />
+          </>
+        )}
+      </>
     );
   }
 
@@ -75,19 +91,18 @@ function Report({ next }: { next: NextCommute }) {
   return (
     <>
       <AnswerCard next={next} lines={lines} leave={report.leave} />
-      <Text accessibilityRole="header" style={shared.heading}>
-        Your trip
-      </Text>
-      <TripTimeline
-        lines={lines}
-        stops={next.commute.lines}
-        boardAt={report.leave?.boardAt}
-      />
+      <Trip>
+        <TripTimeline
+          lines={lines}
+          stops={commute.lines}
+          boardAt={report.leave?.boardAt}
+        />
+      </Trip>
       <Text style={shared.note}>
         {simulating
           ? "The delay shown is simulated."
           : report.checkedAt &&
-            `TTC alerts checked at ${formatTime(toTimeString(new Date(report.checkedAt)))}.`}
+            `TTC alerts checked at ${formatClock(new Date(report.checkedAt))}.`}
         {error && " Couldn’t update just now."}
       </Text>
       <Button
@@ -98,6 +113,17 @@ function Report({ next }: { next: NextCommute }) {
         Contains information licensed under the Open Government Licence –
         Toronto.
       </Text>
+    </>
+  );
+}
+
+function Trip({ children }: PropsWithChildren) {
+  return (
+    <>
+      <Text accessibilityRole="header" style={shared.heading}>
+        Your trip
+      </Text>
+      {children}
     </>
   );
 }

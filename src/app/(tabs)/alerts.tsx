@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
 import { Text } from "react-native";
 
-import { groupByDay } from "@/alerts/format";
+import { formatMoment, groupByDay } from "@/alerts/format";
 import { useSentAlerts } from "@/alerts/useSentAlerts";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { EmptyState } from "@/components/EmptyState";
@@ -15,7 +15,7 @@ import { shared } from "@/theme";
 export default function AlertsScreen() {
   const { now } = useCommutes();
   const { isOn } = useNotifications();
-  const { alerts, error, retry } = useSentAlerts();
+  const { alerts, outdatedSince, error, retry } = useSentAlerts(now);
 
   // Set when a notification was tapped to get here.
   const { sentAt: tapped } = useLocalSearchParams<{ sentAt?: string }>();
@@ -62,9 +62,10 @@ export default function AlertsScreen() {
 
   return (
     <Screen title="Alerts">
-      {error && (
+      {error && outdatedSince && (
         <Text accessibilityRole="alert" style={shared.note}>
-          Couldn’t update just now, so this may be out of date.
+          Couldn’t update. This is what we knew{" "}
+          {formatMoment(outdatedSince, now)}.
         </Text>
       )}
       {groupByDay(alerts, now).map((day) => (
@@ -76,6 +77,7 @@ export default function AlertsScreen() {
             <SentAlertCard
               key={alert.sentAt}
               alert={alert}
+              outdatedSince={outdatedSince}
               isOpen={alert.sentAt === open}
               onToggle={() =>
                 setOpen(alert.sentAt === open ? null : alert.sentAt)

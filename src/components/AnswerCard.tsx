@@ -11,15 +11,20 @@ import { Icon, IconCircle, type IconName } from "./Icon";
 
 type Props = {
   next: NextCommute;
-  lines: LineReport[];
+  /** Null if the lines haven't been checked. */
+  lines: LineReport[] | null;
   /** Null unless the commute was planned to arrive on time and starts shortly. */
   leave: LeaveTime | null;
+  /** Why the lines couldn't be checked, or null if that is still under way. */
+  error?: string | null;
 };
 
 /** The one-glance answer: is this commute OK? */
-export function AnswerCard({ next, lines, leave }: Props) {
+export function AnswerCard({ next, lines, leave, error }: Props) {
   const { commute, daysAway, weekday, isSoon } = next;
-  const { color, dark, icon, answer, detail } = getAnswer(lines, next, leave);
+  const { color, dark, icon, answer, detail } = lines
+    ? getAnswer(lines, next, leave)
+    : getUnchecked(error);
 
   return (
     <View
@@ -48,7 +53,8 @@ export function AnswerCard({ next, lines, leave }: Props) {
       <View style={styles.time}>
         <Icon name="clock" size={16} color={colors.onStatus} />
         <Text style={styles.timeText}>
-          {formatDay(daysAway, weekday)}, {formatPlan(commute, isSoon)}
+          {formatDay(daysAway, weekday)},{" "}
+          {formatPlan(commute, isSoon && !!lines)}
         </Text>
       </View>
     </View>
@@ -72,6 +78,17 @@ function formatPlan(
   const arrive = `arrive by ${formatTime(arrival.arriveBy)}`;
   // The answer above gives the time to leave once it's nearly time.
   return isSoon ? arrive : `leave by ${formatTime(leaveFrom)}, ${arrive}`;
+}
+
+/** Says that nothing is known, because an old answer could hide a new problem. */
+function getUnchecked(error?: string | null): Answer {
+  return {
+    color: colors.unknown,
+    dark: colors.unknownDark,
+    icon: error ? "unknown" : "clock",
+    answer: error ? "Can’t check right now" : "Checking…",
+    detail: error ?? "Looking for problems on your lines",
+  };
 }
 
 /** Gives advice only when it's nearly time to leave, since problems come and go. */

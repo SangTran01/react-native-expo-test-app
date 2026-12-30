@@ -1,3 +1,4 @@
+import { toTimeString } from "./time";
 import type { Weekday } from "./types";
 
 export const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -31,6 +32,11 @@ export function formatWindow(from: string, until: string): string {
 export function formatTime(time: string): string {
   const twelveHour = toTwelveHour(time);
   return `${twelveHour.time} ${twelveHour.period}`;
+}
+
+/** Formats the time of a date as "9:59 AM". */
+export function formatClock(date: Date): string {
+  return formatTime(toTimeString(date));
 }
 
 /** Greets by time of day, such as "Good morning". */
