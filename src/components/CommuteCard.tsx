@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
+import { explainError } from "@/api/commutesApi";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { formatDays, formatWindow } from "@/commutes/format";
-import { getLineName } from "@/commutes/lines";
+import { formatLine } from "@/commutes/lines";
 import type { Commute } from "@/commutes/types";
 import { colors } from "@/theme";
 
@@ -12,15 +13,15 @@ import { confirmDelete } from "./confirm";
 export function CommuteCard({ commute }: { commute: Commute }) {
   const { setEnabled, deleteCommute } = useCommutes();
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function save(action: () => Promise<void>) {
     setSaving(true);
-    setFailed(false);
+    setError(null);
     try {
       await action();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setError(explainError(error));
     } finally {
       setSaving(false);
     }
@@ -36,7 +37,7 @@ export function CommuteCard({ commute }: { commute: Commute }) {
             {formatWindow(commute.leaveFrom, commute.leaveUntil)}
           </Text>
           <Text style={styles.detail}>
-            {commute.lines.map(getLineName).join(", ")}
+            {commute.lines.map(formatLine).join(", ")}
           </Text>
         </View>
         <Switch
@@ -61,9 +62,9 @@ export function CommuteCard({ commute }: { commute: Commute }) {
       >
         <Text style={styles.deleteText}>Delete</Text>
       </Pressable>
-      {failed && (
+      {error && (
         <Text accessibilityRole="alert" style={styles.error}>
-          Couldn’t save that change. Check your connection and try again.
+          Couldn’t save that change. {error}
         </Text>
       )}
     </View>

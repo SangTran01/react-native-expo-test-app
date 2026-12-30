@@ -1,8 +1,18 @@
-import type { Commute, NewCommute } from "@/commutes/types";
+import type { Commute, CommuteReport, NewCommute } from "@/commutes/types";
 
 import { getDeviceSecret } from "./deviceSecret";
 
 const TIMEOUT_MS = 15_000;
+
+/** The server was reached but didn't accept the request. */
+class ServerError extends Error {}
+
+/** Says what to do about an error thrown by one of the functions below. */
+export function explainError(error: unknown): string {
+  return error instanceof ServerError
+    ? "Something went wrong on the server. Try again later."
+    : "Check your connection and try again.";
+}
 
 export async function listCommutes(): Promise<Commute[]> {
   const response = await send("GET", "");
@@ -16,6 +26,11 @@ export async function createCommute(commute: NewCommute): Promise<Commute> {
 
 export async function replaceCommute({ id, ...rest }: Commute): Promise<void> {
   await send("PUT", `/${id}`, rest);
+}
+
+export async function getReport(id: string): Promise<CommuteReport> {
+  const response = await send("GET", `/${id}/report`);
+  return response.json();
 }
 
 export async function deleteCommute(id: string): Promise<void> {
@@ -44,7 +59,7 @@ async function send(
       },
     );
     if (!response.ok) {
-      throw new Error(`${method} commutes failed: ${response.status}`);
+      throw new ServerError(`${method} commutes failed: ${response.status}`);
     }
     return response;
   } finally {

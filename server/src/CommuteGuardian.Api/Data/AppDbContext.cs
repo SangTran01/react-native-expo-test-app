@@ -20,6 +20,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .IsUnique()
             .HasFilter("\"ClearedAt\" IS NULL");
         modelBuilder.Entity<Commute>().HasIndex(commute => commute.DeviceHash);
+        modelBuilder.Entity<Commute>().OwnsMany(commute => commute.Lines, lines => lines.ToJson());
         modelBuilder.Entity<AlertChange>().Property(change => change.Kind).HasConversion<string>();
     }
 

@@ -43,10 +43,6 @@ namespace CommuteGuardian.Api.Data.Migrations
                     b.Property<TimeOnly>("LeaveUntil")
                         .HasColumnType("TEXT");
 
-                    b.PrimitiveCollection<string>("Lines")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -149,6 +145,35 @@ namespace CommuteGuardian.Api.Data.Migrations
                         .HasFilter("\"ClearedAt\" IS NULL");
 
                     b.ToTable("Alerts");
+                });
+
+            modelBuilder.Entity("CommuteGuardian.Api.Commutes.Commute", b =>
+                {
+                    b.OwnsMany("CommuteGuardian.Api.Commutes.CommuteLine", "Lines", b1 =>
+                        {
+                            b1.Property<Guid>("CommuteId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAddOrUpdate();
+
+                            b1.Property<string>("Direction");
+
+                            b1.Property<string>("LineId")
+                                .IsRequired();
+
+                            b1.HasKey("CommuteId", "__synthesizedOrdinal");
+
+                            b1.ToTable("Commutes");
+
+                            b1
+                                .ToJson("Lines")
+                                .HasColumnType("TEXT");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CommuteId");
+                        });
+
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("CommuteGuardian.Api.Data.AlertChange", b =>

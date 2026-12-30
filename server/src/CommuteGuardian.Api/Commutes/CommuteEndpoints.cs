@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CommuteGuardian.Api.Data;
+using CommuteGuardian.Api.Reports;
 using Microsoft.EntityFrameworkCore;
 
 namespace CommuteGuardian.Api.Commutes;
@@ -12,11 +13,13 @@ public static class CommuteEndpoints
 
     public static void MapCommuteEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/lines", () => LineCatalog.Lines);
+        app.MapGet("/api/lines", () =>
+            LineCatalog.Lines.Select(line => new { line.Id, line.Name, line.Agency, line.Directions }));
 
         var commutes = app.MapGroup("/api/commutes").RequireAuthorization();
         commutes.MapGet("", ListAsync);
         commutes.MapPost("", CreateAsync).RequireRateLimiting(CreateRateLimit);
+        commutes.MapGet("{id:guid}/report", ReportAsync);
         commutes.MapPut("{id:guid}", ReplaceAsync);
         commutes.MapDelete("{id:guid}", DeleteAsync);
     }
@@ -61,6 +64,17 @@ public static class CommuteEndpoints
         db.Commutes.Add(commute);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(CommuteResponse.From(commute), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ReportAsync(
+        Guid id, ClaimsPrincipal user, AppDbContext db, CommuteReporter reporter, CancellationToken cancellationToken)
+    {
+        var deviceHash = user.GetDeviceHash();
+        var commute = await db.Commutes.AsNoTracking().SingleOrDefaultAsync(
+            item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
+        return commute is null
+            ? Results.NotFound()
+            : Results.Ok(await reporter.CreateAsync(commute, cancellationToken));
     }
 
     private static async Task<IResult> ReplaceAsync(

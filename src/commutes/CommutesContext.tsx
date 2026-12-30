@@ -8,33 +8,30 @@ import {
 
 import * as api from "@/api/commutesApi";
 
-import { findNextCommute } from "./nextCommute";
-import { getSampleReport } from "./sampleReport";
-import type { Commute, CommuteReport, NewCommute } from "./types";
-
-type LoadStatus = "loading" | "ready" | "failed";
+import { findNextCommute, type NextCommute } from "./nextCommute";
+import type { Commute, NewCommute } from "./types";
 
 type CommutesContextValue = {
-  status: LoadStatus;
+  isReady: boolean;
+  /** Why loading failed and what to do about it. */
+  loadError: string | null;
   reload: () => void;
   commutes: Commute[];
-  /** The next commute's report, or null when no commute is being watched. */
-  report: CommuteReport | null;
+  /** Null when no commute is being watched. */
+  next: NextCommute | null;
   // These save to the server and reject if that fails.
   addCommute: (commute: NewCommute) => Promise<void>;
   setEnabled: (commute: Commute, enabled: boolean) => Promise<void>;
   deleteCommute: (id: string) => Promise<void>;
-  simulateDelay: boolean;
-  setSimulateDelay: (simulateDelay: boolean) => void;
 };
 
 const CommutesContext = createContext<CommutesContextValue | null>(null);
 
 export function CommutesProvider({ children }: PropsWithChildren) {
-  const [status, setStatus] = useState<LoadStatus>("loading");
+  const [isReady, setIsReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [commutes, setCommutes] = useState<Commute[]>([]);
-  const [simulateDelay, setSimulateDelay] = useState(false);
   const now = useCurrentMinute();
 
   useEffect(() => {
@@ -43,10 +40,10 @@ export function CommutesProvider({ children }: PropsWithChildren) {
       (loaded) => {
         if (ignore) return;
         setCommutes(loaded);
-        setStatus("ready");
+        setIsReady(true);
       },
-      () => {
-        if (!ignore) setStatus("failed");
+      (error) => {
+        if (!ignore) setLoadError(api.explainError(error));
       },
     );
     return () => {
@@ -55,7 +52,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
   }, [attempt]);
 
   function reload() {
-    setStatus("loading");
+    setLoadError(null);
     setAttempt((current) => current + 1);
   }
 
@@ -87,20 +84,17 @@ export function CommutesProvider({ children }: PropsWithChildren) {
     setCommutes((current) => current.filter((item) => item.id !== id));
   }
 
-  const next = findNextCommute(commutes, now);
-
   return (
     <CommutesContext
       value={{
-        status,
+        isReady,
+        loadError,
         reload,
         commutes,
-        report: next && getSampleReport(next, simulateDelay),
+        next: findNextCommute(commutes, now),
         addCommute,
         setEnabled,
         deleteCommute,
-        simulateDelay,
-        setSimulateDelay,
       }}
     >
       {children}

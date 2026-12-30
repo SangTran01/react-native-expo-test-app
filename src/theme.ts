@@ -6,6 +6,7 @@ export const colors = {
   border: "#dfe2ea",
   ok: "#14713d",
   problem: "#b23c08",
+  unknown: "#3f4a5f",
   onStatus: "#ffffff",
   accent: "#1f4fd8",
 };

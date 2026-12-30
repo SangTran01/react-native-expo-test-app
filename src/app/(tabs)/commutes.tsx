@@ -9,12 +9,16 @@ import { Screen } from "@/components/Screen";
 import { colors } from "@/theme";
 
 export default function CommutesScreen() {
-  const { status, commutes } = useCommutes();
+  const { isReady, loadError, reload, commutes } = useCommutes();
 
-  if (status !== "ready") {
+  if (!isReady) {
     return (
       <Screen title="Commutes">
-        <LoadingOrError />
+        <LoadingOrError
+          error={loadError}
+          message="Couldn’t load your commutes."
+          onRetry={reload}
+        />
       </Screen>
     );
   }

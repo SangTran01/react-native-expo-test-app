@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
+using CommuteGuardian.Api.Reports;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,7 +18,12 @@ namespace CommuteGuardian.Tests;
 public sealed class CommuteEndpointsTests : IDisposable
 {
     private static readonly CommuteRequest ToWork =
-        new(" To work ", ["ttc-1", "go-milton"], [5, 1, 1], "07:45", "08:15");
+        new(" To work ", [new("ttc-510", "northbound"), new("go-milton")], [5, 1, 1], "07:45", "08:15");
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     private readonly SqliteConnection _keepAlive;
     private readonly WebApplicationFactory<Program> _factory;
@@ -58,15 +66,16 @@ public sealed class CommuteEndpointsTests : IDisposable
 
         var created = await CreateAsync(phone, ToWork);
         Assert.Equal("To work", created.Name);
+        Assert.Equal([new CommuteLineDto("ttc-510", "northbound"), new CommuteLineDto("go-milton")], created.Lines);
         Assert.Equal([1, 5], created.Days);
         Assert.Equal(("07:45", "08:15", true), (created.LeaveFrom, created.LeaveUntil, created.Enabled));
 
         var replaced = await phone.PutAsJsonAsync(
-            $"/api/commutes/{created.Id}", ToWork with { Name = "Office", Lines = ["ttc-2"], Enabled = false });
+            $"/api/commutes/{created.Id}", ToWork with { Name = "Office", Lines = [new("ttc-2")], Enabled = false });
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         var saved = Assert.Single(await ListAsync(phone));
         Assert.Equal((created.Id, "Office", false), (saved.Id, saved.Name, saved.Enabled));
-        Assert.Equal(["ttc-2"], saved.Lines);
+        Assert.Equal([new CommuteLineDto("ttc-2")], saved.Lines);
 
         Assert.Equal(HttpStatusCode.NoContent, (await phone.DeleteAsync($"/api/commutes/{created.Id}")).StatusCode);
         Assert.Empty(await ListAsync(phone));
@@ -82,6 +91,7 @@ public sealed class CommuteEndpointsTests : IDisposable
         Assert.Empty(await ListAsync(stranger));
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PutAsJsonAsync(url, ToWork)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"{url}/report")).StatusCode);
         Assert.Single(await ListAsync(owner));
     }
 
@@ -102,7 +112,10 @@ public sealed class CommuteEndpointsTests : IDisposable
         { "name", ToWork with { Name = "  " } },
         { "name", ToWork with { Name = new string('x', 41) } },
         { "lines", ToWork with { Lines = [] } },
-        { "lines", ToWork with { Lines = ["ttc-3"] } },
+        { "lines", ToWork with { Lines = [new("ttc-3")] } },
+        { "lines", ToWork with { Lines = [null] } },
+        { "lines", ToWork with { Lines = [new("ttc-510", "eastbound")] } },
+        { "lines", ToWork with { Lines = [new("ttc-2", "eastbound"), new("ttc-2", "westbound")] } },
         { "days", ToWork with { Days = null } },
         { "days", ToWork with { Days = [0] } },
         { "leaveFrom", ToWork with { LeaveFrom = "7:45 AM" } },
@@ -122,6 +135,40 @@ public sealed class CommuteEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Reports_problems_only_in_the_direction_travelled()
+    {
+        var phone = CreateClient(Secret('a'));
+        var commute = await CreateAsync(phone, ToWork with
+        {
+            Lines = [new("ttc-510", "northbound"), new("ttc-2", "westbound"), new("go-milton")],
+        });
+        await RecordAsync(
+            Alert("a", "510", "510 Spadina: Detour southbound via College St due to a blocked track.", "Detour"),
+            Alert("b", "2", "Line 2 Bloor-Danforth: Delays westbound at Chester station. Thank you for your patience.", "SignificantDelays"));
+
+        var report = await GetReportAsync(phone, commute.Id);
+
+        Assert.NotNull(report.CheckedAt);
+        Assert.Equal([LineStatus.Ok, LineStatus.Problem, LineStatus.Unavailable], report.Lines.Select(line => line.Status));
+        Assert.Equal(["Delays westbound at Chester station."], report.Lines[1].Problems);
+    }
+
+    [Fact]
+    public async Task Never_reports_ok_from_old_data()
+    {
+        var phone = CreateClient(Secret('a'));
+        var commute = await CreateAsync(phone, ToWork with { Lines = [new("ttc-1")] });
+
+        Assert.Equal(LineStatus.Unavailable, (await GetReportAsync(phone, commute.Id)).Lines[0].Status);
+
+        await RecordAsync();
+        Assert.Equal(LineStatus.Ok, (await GetReportAsync(phone, commute.Id)).Lines[0].Status);
+
+        _factory.Services.GetRequiredService<PollStatus>().LastSuccessAt = DateTime.UtcNow.AddMinutes(-11);
+        Assert.Equal(LineStatus.Unavailable, (await GetReportAsync(phone, commute.Id)).Lines[0].Status);
+    }
+
+    [Fact]
     public async Task Lets_a_browser_ask_before_sending_the_secret()
     {
         var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/commutes");
@@ -136,6 +183,20 @@ public sealed class CommuteEndpointsTests : IDisposable
     }
 
     private static string Secret(char character) => new(character, 43);
+
+    private static TransitAlert Alert(string id, string route, string header, string effect) =>
+        new(id, header, "", effect, "UnknownCause", [route], [], null, null);
+
+    /// <summary>Does what the polling service does after reading the feed.</summary>
+    private async Task RecordAsync(params TransitAlert[] alerts)
+    {
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AlertRecorder>().RecordAsync(alerts, DateTime.UtcNow);
+        scope.ServiceProvider.GetRequiredService<PollStatus>().LastSuccessAt = DateTime.UtcNow;
+    }
+
+    private static async Task<CommuteReport> GetReportAsync(HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<CommuteReport>($"/api/commutes/{id}/report", JsonOptions))!;
 
     private HttpClient CreateClient(string? secret)
     {

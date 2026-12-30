@@ -5,7 +5,11 @@ export type NextCommute = {
   /** 0 is today. */
   daysAway: number;
   weekday: Weekday;
+  /** Whether it is under way or starts within an hour. */
+  isSoon: boolean;
 };
+
+const SOON_MINUTES = 60;
 
 /** Finds the enabled commute that is under way or starts soonest. */
 export function findNextCommute(
@@ -26,9 +30,18 @@ export function findNextCommute(
           (daysAway > 0 || item.leaveUntil >= time),
       )
       .sort((a, b) => a.leaveFrom.localeCompare(b.leaveFrom));
-    if (commute) return { commute, daysAway, weekday };
+    if (commute) {
+      const wait = toMinutes(commute.leaveFrom) - toMinutes(time);
+      const isSoon = daysAway === 0 && wait <= SOON_MINUTES;
+      return { commute, daysAway, weekday, isSoon };
+    }
   }
   return null;
+}
+
+function toMinutes(time: string): number {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
 }
 
 /** Formats a local time as "07:45". */

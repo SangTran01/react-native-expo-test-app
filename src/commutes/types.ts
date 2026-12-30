@@ -1,11 +1,19 @@
 /** 1 is Monday and 7 is Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
+export type Direction = "northbound" | "southbound" | "eastbound" | "westbound";
+
+export type CommuteLine = {
+  /** An ID from lines.ts. */
+  id: string;
+  /** Null means both directions. */
+  direction: Direction | null;
+};
+
 export type Commute = {
   id: string;
   name: string;
-  /** IDs from lines.ts. */
-  lines: string[];
+  lines: CommuteLine[];
   days: Weekday[];
   /** 24-hour local time, such as "07:45". */
   leaveFrom: string;
@@ -15,20 +23,15 @@ export type Commute = {
 
 export type NewCommute = Omit<Commute, "id" | "enabled">;
 
-export type Status = "ok" | "problem";
-
-export type Check = {
-  /** A line name, or "Weather". */
-  name: string;
-  status: Status;
-  summary: string;
+export type LineReport = CommuteLine & {
+  /** "unavailable" means there is no current data, so there may be a problem. */
+  status: "ok" | "problem" | "unavailable";
+  problems: string[];
 };
 
-/** Whether the next commute is OK, and why. */
+/** The state of a commute's lines right now. */
 export type CommuteReport = {
-  commute: Commute;
-  /** 0 is today. */
-  daysAway: number;
-  weekday: Weekday;
-  checks: Check[];
+  /** When the server last read the TTC feed. */
+  checkedAt: string | null;
+  lines: LineReport[];
 };

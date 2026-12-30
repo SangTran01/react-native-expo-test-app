@@ -10,8 +10,7 @@ public sealed class Commute
 
     public required string Name { get; set; }
 
-    /// <summary>IDs from <see cref="LineCatalog"/>.</summary>
-    public required List<string> Lines { get; set; }
+    public required List<CommuteLine> Lines { get; set; }
 
     /// <summary>1 is Monday and 7 is Sunday.</summary>
     public required List<int> Days { get; set; }

@@ -1,6 +1,6 @@
 # Commute Guardian server
 
-Reads the TTC alert feed every minute, records when each alert opens, changes and clears, and stores the commutes people save in the app. Requires the .NET 10 SDK.
+Reads the TTC alert feed every minute, records when each alert opens, changes and clears, stores the commutes people save in the app, and reports problems on their lines. Requires the .NET 10 SDK.
 
 Run these from `server/`:
 
@@ -24,14 +24,15 @@ dotnet test
 | `POST /api/commutes` | Saves a commute |
 | `PUT /api/commutes/{id}` | Replaces a commute, including turning it on or off |
 | `DELETE /api/commutes/{id}` | Deletes a commute |
+| `GET /api/commutes/{id}/report` | Gives the current state of each line: `ok`, `problem` or `unavailable` |
 
 There are no accounts. Every `/api/commutes` request needs `Authorization: Bearer <secret>`, where the secret is at least 32 random bytes that the device creates once and keeps. Only a hash is stored, so a lost secret can't be recovered.
 
 ```json
-{ "name": "To work", "lines": ["ttc-1", "go-milton"], "days": [1, 2, 3, 4, 5], "leaveFrom": "07:45", "leaveUntil": "08:15", "enabled": true }
+{ "name": "To work", "lines": [{ "id": "ttc-510", "direction": "northbound" }, { "id": "ttc-2", "direction": null }], "days": [1, 2, 3, 4, 5], "leaveFrom": "07:45", "leaveUntil": "08:15", "enabled": true }
 ```
 
-Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
+A `null` direction means both. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
 ### Database
 

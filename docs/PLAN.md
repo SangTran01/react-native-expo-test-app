@@ -21,7 +21,7 @@ TTC, GO, weather  →  .NET server  →  Expo push service  →  phone
 |---|---|
 | Today | The answer for the next commute, then the status of each line and the weather |
 | Commutes | Saved commutes, each with an on/off switch |
-| Add or edit commute | Name, lines, days, departure window, what to be alerted about |
+| Add or edit commute | Name, lines and directions, days, departure window, what to be alerted about |
 | Alerts | What was sent and why |
 
 Every screen needs loading, empty, error and offline states.
@@ -31,8 +31,8 @@ Every screen needs loading, empty, error and offline states.
 Send one only if all of these are true:
 
 1. The commute is on, runs today, and its departure window is open or starts within 60 minutes.
-2. The problem affects one of its lines and is active now.
-3. It is a real disruption, not a survey, an elevator outage or a long-running route change.
+2. The problem affects one of its lines, in the direction travelled, and is active now. If an alert doesn't name a direction, it counts for both.
+3. It is a real disruption: no service, reduced service, significant delays or a detour. Surveys, elevator outages and long-running route changes don't count.
 4. This problem hasn't already been sent for this commute today, unless it got worse.
 
 Version one says "Line 1 is delayed, consider leaving early". It gives a number of minutes only if the feed does.
@@ -41,23 +41,23 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 
 | Source | Status |
 |---|---|
-| [TTC GTFS-Realtime](https://gtfsrt.ttc.ca/) | Working, no key. Confirm the licence and credit line before release. |
+| [TTC GTFS-Realtime](https://gtfsrt.ttc.ca/) | Working, no key. Open Government Licence – Toronto, credited on Today. |
 | [GO API](https://api.openmetrolinx.com/OpenDataAPI/) | Needs a key. Registration required. |
 | [Open-Meteo](https://open-meteo.com/) | Reachable, no key. Confirm the terms before release. |
 
 ## Build order
 
 - [x] **1. Record TTC alerts.** Log when each alert opens, changes and clears.
-- [ ] **2. Check the recordings.** Cover several rush hours. Confirm that subway delays appear, and how they are worded, then settle rule 3 above.
-- [ ] **3. Commutes API.** Saving commutes for a device is done. Still to do: return today's answer, and test the alert rules thoroughly.
-- [ ] **4. App screens.** Today, Commutes and Add commute work, and commutes are saved on the server. Still to do: replace the sample report on Today, edit a commute, keep the last results for offline use, and add Alerts.
+- [x] **2. Check the recordings.** Subway and streetcar delays appear. An alert's direction is only in its wording, and fewer than half name one.
+- [x] **3. Commutes API.** Saves commutes for a device and reports the current state of each line.
+- [ ] **4. App screens.** Today, Commutes and Add commute work, and commutes are saved on the server. Today shows live TTC status. Still to do: edit a commute, keep the last results for offline use, and add Alerts.
 - [ ] **5. Weather, then GO** once the key arrives.
-- [ ] **6. Push alerts.** Join the Apple Developer Program and make a development build. Add a "simulate a delay" button for demos.
+- [ ] **6. Push alerts.** Join the Apple Developer Program and make a development build.
 - [ ] **7. Release.** Host the server, then add an icon, dark mode and data credits.
 
 ## Open questions
 
-- **Is the feed detailed enough?** If subway delays are missing or vague, trip updates from the same TTC site are the fallback.
+- **Which part of a line matters?** An alert at one end of a line counts even if the commute only uses the other end. Fixing that needs the stations people get on and off at.
 - **How do people keep their commutes on a new phone?** Each phone is identified by a random secret, so there are no accounts and nothing to restore from yet.
 
 ## Not in version one

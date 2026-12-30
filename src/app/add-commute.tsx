@@ -9,10 +9,11 @@ import {
   View,
 } from "react-native";
 
+import { explainError } from "@/api/commutesApi";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { DAY_NAMES } from "@/commutes/format";
 import { lineGroups } from "@/commutes/lines";
-import type { NewCommute, Weekday } from "@/commutes/types";
+import type { Direction, NewCommute, Weekday } from "@/commutes/types";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
 import { TimeRow } from "@/components/TimeRow";
@@ -37,6 +38,22 @@ export default function AddCommuteScreen() {
     setError(null);
   }
 
+  function toggleLine(id: string) {
+    const others = draft.lines.filter((line) => line.id !== id);
+    const wasSelected = others.length < draft.lines.length;
+    update({
+      lines: wasSelected ? others : [...draft.lines, { id, direction: null }],
+    });
+  }
+
+  function setDirection(id: string, direction: Direction | null) {
+    update({
+      lines: draft.lines.map((line) =>
+        line.id === id ? { id, direction } : line,
+      ),
+    });
+  }
+
   async function save() {
     const problem = findProblem(draft);
     if (problem) {
@@ -47,8 +64,8 @@ export default function AddCommuteScreen() {
     try {
       await addCommute({ ...draft, name: draft.name.trim() });
       close();
-    } catch {
-      setError("Couldn’t save. Check your connection and try again.");
+    } catch (error) {
+      setError(`Couldn’t save. ${explainError(error)}`);
       setSaving(false);
     }
   }
@@ -80,18 +97,37 @@ export default function AddCommuteScreen() {
       />
 
       {lineGroups.map((group) => (
-        <View key={group.agency} style={styles.section}>
-          <Text style={styles.heading}>{group.agency} lines</Text>
+        <View key={group.name} style={styles.section}>
+          <Text style={styles.heading}>{group.name}</Text>
           <View style={styles.chips}>
             {group.lines.map((line) => (
               <Chip
                 key={line.id}
                 label={line.name}
-                selected={draft.lines.includes(line.id)}
-                onPress={() => update({ lines: toggle(draft.lines, line.id) })}
+                selected={draft.lines.some((item) => item.id === line.id)}
+                onPress={() => toggleLine(line.id)}
               />
             ))}
           </View>
+          {group.lines.map(({ id, name, directions }) => {
+            const selected = draft.lines.find((line) => line.id === id);
+            if (!selected || directions.length === 0) return null;
+            return (
+              <View key={id} style={styles.section}>
+                <Text style={styles.heading}>{name} direction</Text>
+                <View style={styles.chips}>
+                  {[...directions, null].map((option) => (
+                    <Chip
+                      key={option}
+                      label={option ? capitalize(option) : "Both"}
+                      selected={selected.direction === option}
+                      onPress={() => setDirection(id, option)}
+                    />
+                  ))}
+                </View>
+              </View>
+            );
+          })}
         </View>
       ))}
 
@@ -144,6 +180,10 @@ function toggle<T>(items: T[], item: T): T[] {
   return items.includes(item)
     ? items.filter((other) => other !== item)
     : [...items, item];
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function findProblem(draft: NewCommute): string | null {

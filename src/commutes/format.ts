@@ -27,6 +27,12 @@ export function formatWindow(from: string, until: string): string {
     : `${start.time} ${start.period}–${end.time} ${end.period}`;
 }
 
+/** Formats "09:59" as "9:59 AM". */
+export function formatTime(time: string): string {
+  const twelveHour = toTwelveHour(time);
+  return `${twelveHour.time} ${twelveHour.period}`;
+}
+
 function toTwelveHour(time: string) {
   const [hours, minutes] = time.split(":");
   const hour = Number(hours);
