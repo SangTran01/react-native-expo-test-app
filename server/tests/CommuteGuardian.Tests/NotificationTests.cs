@@ -56,7 +56,8 @@ public sealed class NotificationTests : IDisposable
 
         var message = Assert.Single(_sent);
         Assert.Equal(Token, message.GetProperty("to").GetString());
-        Assert.Equal("To work: consider leaving early", message.GetProperty("title").GetString());
+        Assert.Equal("⚠️ Consider leaving early", message.GetProperty("title").GetString());
+        Assert.Equal("To work · 7:45–8:15 AM", message.GetProperty("subtitle").GetString());
         Assert.Equal("Line 2: Delays westbound at Pape station.", message.GetProperty("body").GetString());
         // From 07:22 to 08:15.
         Assert.Equal(53 * 60, message.GetProperty("ttl").GetInt32());
@@ -88,7 +89,19 @@ public sealed class NotificationTests : IDisposable
 
         await RunAsync(minutesLater: 2);
 
-        Assert.Equal("To work: problem on your route", _sent[0].GetProperty("title").GetString());
+        Assert.Equal("⚠️ Problem on your route", _sent[0].GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Shows_both_halves_of_the_day_when_a_trip_spans_noon()
+    {
+        await SetUpAsync(ToWork with { LeaveFrom = "11:45", LeaveUntil = "12:15" });
+        SetTime("11:30");
+        await RecordAsync(Delay("a"));
+
+        await RunAsync(minutesLater: 2);
+
+        Assert.Equal("To work · 11:45 AM–12:15 PM", _sent[0].GetProperty("subtitle").GetString());
     }
 
     [Fact]
@@ -293,7 +306,7 @@ public sealed class NotificationTests : IDisposable
 
         await SetUpAsync();
         Assert.Equal(HttpStatusCode.NoContent, (await _phone.PostAsync("/api/push-token/test", null)).StatusCode);
-        Assert.Equal("Notifications are on", Assert.Single(_sent).GetProperty("title").GetString());
+        Assert.Equal("✅ Notifications are on", Assert.Single(_sent).GetProperty("title").GetString());
 
         _answer = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await _phone.PostAsync("/api/push-token/test", null)).StatusCode);

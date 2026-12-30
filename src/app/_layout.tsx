@@ -3,12 +3,21 @@ import { StatusBar } from "expo-status-bar";
 
 import { CommutesProvider } from "@/commutes/CommutesContext";
 import { NotificationsProvider } from "@/notifications/NotificationsContext";
+import { colors } from "@/theme";
 
 export default function RootLayout() {
   return (
     <CommutesProvider>
       <NotificationsProvider>
-        <Stack>
+        <Stack
+          screenOptions={{
+            headerShadowVisible: false,
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.accent,
+            headerTitleStyle: { color: colors.text },
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="add-commute"

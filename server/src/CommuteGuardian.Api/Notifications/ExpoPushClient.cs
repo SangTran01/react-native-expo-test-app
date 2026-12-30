@@ -10,12 +10,14 @@ public sealed class ExpoPushOptions
     public string? AccessToken { get; init; }
 }
 
+/// <param name="Subtitle">Shown under the title on iPhones. Android leaves it out.</param>
 /// <param name="Ttl">How many seconds to keep trying if the phone can't be reached.</param>
 /// <param name="CollapseId">A later notification with the same ID replaces this one on the phone.</param>
 public sealed record PushMessage(
     string To,
     string Title,
     string Body,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Subtitle = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ttl = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CollapseId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? Data = null)

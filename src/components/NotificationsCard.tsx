@@ -5,9 +5,10 @@ import { explainError } from "@/api/client";
 import { sendTestPush } from "@/api/pushApi";
 import { isSupported } from "@/notifications/device";
 import { useNotifications } from "@/notifications/NotificationsContext";
-import { colors } from "@/theme";
+import { colors, shared } from "@/theme";
 
 import { Button } from "./Button";
+import { IconCircle } from "./Icon";
 
 /** Turns notifications on and off, and sends a test. */
 export function NotificationsCard() {
@@ -46,8 +47,13 @@ export function NotificationsCard() {
   }
 
   return (
-    <View style={styles.card}>
+    <View style={[shared.card, styles.card]}>
       <View style={styles.row}>
+        <IconCircle
+          name={isOn ? "bell" : "bellOff"}
+          color={isOn ? colors.okDark : colors.mutedText}
+          background={isOn ? colors.highlight : colors.background}
+        />
         <View style={styles.text}>
           <Text style={styles.title}>Notifications</Text>
           <Text style={styles.detail}>
@@ -100,15 +106,10 @@ export function NotificationsCard() {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: colors.card,
-  },
-  row: { flexDirection: "row", alignItems: "center", gap: 16 },
-  text: { flex: 1, gap: 4 },
-  title: { fontSize: 20, fontWeight: "600", color: colors.text },
+  card: { gap: 14 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  text: { flex: 1, gap: 2 },
+  title: { fontSize: 17, fontWeight: "700", color: colors.text },
   detail: { fontSize: 15, color: colors.mutedText },
-  message: { fontSize: 15, color: colors.text },
+  message: { fontSize: 15, lineHeight: 21, color: colors.text },
 });

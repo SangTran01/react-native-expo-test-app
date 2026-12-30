@@ -33,6 +33,26 @@ export function formatTime(time: string): string {
   return `${twelveHour.time} ${twelveHour.period}`;
 }
 
+/** Greets by time of day, such as "Good morning". */
+export function formatGreeting(now: Date): string {
+  const hour = now.getHours();
+  if (hour >= 4 && hour < 12) return "Good morning";
+  return hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+/** Formats a date as "Wednesday, December 30". */
+export function formatDate(date: Date): string {
+  return date.toLocaleDateString("en-CA", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function toTwelveHour(time: string) {
   const [hours, minutes] = time.split(":");
   const hour = Number(hours);

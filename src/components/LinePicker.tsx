@@ -1,8 +1,9 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { capitalize } from "@/commutes/format";
 import { lineGroups, type Line } from "@/commutes/lines";
 import type { CommuteLine, Direction } from "@/commutes/types";
-import { colors } from "@/theme";
+import { shared } from "@/theme";
 
 import { Chip } from "./Chip";
 
@@ -34,7 +35,7 @@ export function LinePicker({ lines, onChange }: Props) {
 
   return lineGroups.map((group) => (
     <View key={group.name} style={styles.section}>
-      <Text style={styles.heading}>{group.name}</Text>
+      <Text style={shared.heading}>{group.name}</Text>
       <View style={styles.chips}>
         {group.lines.map((line) => (
           <Chip
@@ -50,7 +51,7 @@ export function LinePicker({ lines, onChange }: Props) {
         if (!selected || directions.length === 0) return null;
         return (
           <View key={id} style={styles.section}>
-            <Text style={styles.heading}>{name} direction</Text>
+            <Text style={shared.heading}>{name} direction</Text>
             <View style={styles.chips}>
               {[...directions, null].map((option) => (
                 <Chip
@@ -68,17 +69,7 @@ export function LinePicker({ lines, onChange }: Props) {
   ));
 }
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 const styles = StyleSheet.create({
-  section: { gap: 12 },
-  heading: {
-    marginTop: 8,
-    fontSize: 17,
-    fontWeight: "600",
-    color: colors.text,
-  },
+  section: { gap: 12, marginBottom: 8 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

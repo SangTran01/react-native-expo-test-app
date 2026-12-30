@@ -1,24 +1,27 @@
+import { router } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { Text } from "react-native";
 
 import { useCommutes } from "@/commutes/CommutesContext";
-import { formatTime } from "@/commutes/format";
+import { formatDate, formatGreeting, formatTime } from "@/commutes/format";
 import { toTimeString, type NextCommute } from "@/commutes/nextCommute";
 import type { LineReport } from "@/commutes/types";
 import { useReport } from "@/commutes/useReport";
 import { AnswerCard } from "@/components/AnswerCard";
 import { Button } from "@/components/Button";
-import { LineList } from "@/components/LineList";
+import { EmptyState } from "@/components/EmptyState";
 import { LoadingOrError } from "@/components/LoadingOrError";
 import { Screen } from "@/components/Screen";
-import { colors } from "@/theme";
+import { TripTimeline } from "@/components/TripTimeline";
+import { shared } from "@/theme";
 
 export default function TodayScreen() {
-  const { isReady, loadError, reload, commutes, next } = useCommutes();
+  const { isReady, loadError, reload, commutes, now, next } = useCommutes();
+  const heading = { title: formatGreeting(now), overline: formatDate(now) };
 
   if (!isReady) {
     return (
-      <Screen title="Today">
+      <Screen {...heading}>
         <LoadingOrError
           error={loadError}
           message="Couldn’t load your commutes."
@@ -29,15 +32,25 @@ export default function TodayScreen() {
   }
 
   return (
-    <Screen title="Today">
+    <Screen {...heading}>
       {next ? (
         <Report next={next} />
+      ) : commutes.length === 0 ? (
+        <EmptyState
+          icon="lightRail"
+          title="Add your first commute"
+          message="Save a trip you make regularly, and you’ll see here whether it’s running normally."
+          action="Add commute"
+          onPress={() => router.push("/add-commute")}
+        />
       ) : (
-        <Text style={styles.message}>
-          {commutes.length === 0
-            ? "You haven’t added a commute yet. Add one in the Commutes tab."
-            : "No commutes are being watched. Turn one on in the Commutes tab."}
-        </Text>
+        <EmptyState
+          icon="bellOff"
+          title="Nothing to watch"
+          message="All your commutes are turned off."
+          action="Go to Commutes"
+          onPress={() => router.navigate("/commutes")}
+        />
       )}
     </Screen>
   );
@@ -61,8 +74,11 @@ function Report({ next }: { next: NextCommute }) {
   return (
     <>
       <AnswerCard next={next} lines={lines} />
-      <LineList lines={lines} />
-      <Text style={styles.note}>
+      <Text accessibilityRole="header" style={shared.heading}>
+        Your trip
+      </Text>
+      <TripTimeline lines={lines} stops={next.commute.lines} />
+      <Text style={shared.note}>
         {simulating
           ? "The delay shown is simulated."
           : report.checkedAt &&
@@ -73,7 +89,7 @@ function Report({ next }: { next: NextCommute }) {
         title={simulating ? "Back to live status" : "Simulate a delay"}
         onPress={() => setSimulating(!simulating)}
       />
-      <Text style={styles.note}>
+      <Text style={shared.note}>
         Contains information licensed under the Open Government Licence –
         Toronto.
       </Text>
@@ -92,8 +108,3 @@ function simulateDelay([first, ...rest]: LineReport[]): LineReport[] {
     ...rest,
   ];
 }
-
-const styles = StyleSheet.create({
-  message: { fontSize: 17, color: colors.text },
-  note: { fontSize: 15, color: colors.mutedText },
-});

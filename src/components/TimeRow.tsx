@@ -4,6 +4,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { toTimeString } from "@/commutes/nextCommute";
 import { colors } from "@/theme";
 
+import { IconCircle } from "./Icon";
+
 type Props = {
   label: string;
   /** 24-hour local time, such as "07:45". */
@@ -15,6 +17,7 @@ export function TimeRow({ label, value, onChange }: Props) {
   const [hours, minutes] = value.split(":").map(Number);
   return (
     <View style={styles.row}>
+      <IconCircle name="clock" size={18} diameter={36} />
       <Text style={styles.label}>{label}</Text>
       <DateTimePicker
         mode="time"
@@ -33,8 +36,8 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: 56,
+    gap: 12,
+    minHeight: 60,
   },
-  label: { fontSize: 17, color: colors.text },
+  label: { flex: 1, fontSize: 17, color: colors.text },
 });

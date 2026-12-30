@@ -18,6 +18,8 @@ type CommutesContextValue = {
   loadError: string | null;
   reload: () => void;
   commutes: Commute[];
+  /** The current time, to the minute. */
+  now: Date;
   /** Null when no commute is being watched. */
   next: NextCommute | null;
   // These save to the server and reject if that fails.
@@ -92,6 +94,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         loadError,
         reload,
         commutes,
+        now,
         next: findNextCommute(commutes, now),
         addCommute,
         setEnabled,

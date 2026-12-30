@@ -2,20 +2,30 @@ import { Pressable, StyleSheet, Text } from "react-native";
 
 import { colors } from "@/theme";
 
+import { Icon, type IconName } from "./Icon";
+
+const variants = {
+  filled: { color: colors.onStatus, background: colors.accent },
+  soft: { color: colors.accent, background: colors.accentSoft },
+  plain: { color: colors.accent, background: "transparent" },
+};
+
 type Props = {
   title: string;
   onPress: () => void;
-  variant?: "outline" | "filled";
+  variant?: keyof typeof variants;
+  icon?: IconName;
   disabled?: boolean;
 };
 
 export function Button({
   title,
   onPress,
-  variant = "outline",
+  variant = "soft",
+  icon,
   disabled,
 }: Props) {
-  const filled = variant === "filled";
+  const { color, background } = variants[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -23,25 +33,27 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        filled && styles.filled,
+        { backgroundColor: background },
         (pressed || disabled) && styles.pressed,
       ]}
     >
-      <Text style={[styles.text, filled && styles.filledText]}>{title}</Text>
+      {icon && <Icon name={icon} size={18} color={color} />}
+      <Text style={[styles.text, { color }]}>{title}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
+    flexDirection: "row",
     alignItems: "center",
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    borderRadius: 12,
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 26,
   },
-  filled: { backgroundColor: colors.accent },
   pressed: { opacity: 0.6 },
-  text: { fontSize: 17, fontWeight: "600", color: colors.accent },
-  filledText: { color: colors.onStatus },
+  text: { flexShrink: 1, fontSize: 17, fontWeight: "600", textAlign: "center" },
 });

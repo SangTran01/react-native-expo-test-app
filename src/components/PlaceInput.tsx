@@ -15,10 +15,13 @@ import { getCurrentPlace } from "@/trips/currentPlace";
 import type { Place } from "@/trips/types";
 import { useSearch } from "@/trips/useSearch";
 
+import { Icon, IconCircle, type IconName } from "./Icon";
+
 const MIN_LENGTH = 3;
 
 type Props = {
   label: string;
+  icon: IconName;
   placeholder: string;
   place: Place | null;
   onChange: (place: Place | null) => void;
@@ -28,6 +31,7 @@ type Props = {
 /** A text field that suggests places while typing. */
 export function PlaceInput({
   label,
+  icon,
   placeholder,
   place,
   onChange,
@@ -75,19 +79,24 @@ export function PlaceInput({
   return (
     <View>
       <View style={styles.row}>
-        <Text style={styles.label}>{label}</Text>
-        <TextInput
-          accessibilityLabel={label}
-          value={place?.name ?? text}
-          onChangeText={edit}
-          placeholder={placeholder}
-          placeholderTextColor={colors.mutedText}
-          autoCorrect={false}
-          maxLength={100}
-          returnKeyType="done"
-          selectTextOnFocus
-          style={styles.input}
-        />
+        <IconCircle name={icon} size={18} diameter={36} />
+        <View style={styles.field}>
+          <Text aria-hidden style={styles.label}>
+            {label}
+          </Text>
+          <TextInput
+            accessibilityLabel={label}
+            value={place?.name ?? text}
+            onChangeText={edit}
+            placeholder={placeholder}
+            placeholderTextColor={colors.mutedText}
+            autoCorrect={false}
+            maxLength={100}
+            returnKeyType="done"
+            selectTextOnFocus
+            style={styles.input}
+          />
+        </View>
       </View>
 
       {offerCurrentLocation && !place && !query && (
@@ -95,8 +104,9 @@ export function PlaceInput({
           accessibilityRole="button"
           disabled={locating}
           onPress={chooseCurrentLocation}
-          style={styles.suggestion}
+          style={[styles.suggestion, styles.current]}
         >
+          <Icon name="location" size={16} />
           <Text style={styles.action}>
             {locating ? "Finding your location…" : "Use my current location"}
           </Text>
@@ -144,16 +154,29 @@ export function PlaceInput({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", minHeight: 56 },
-  label: { width: 56, fontSize: 17, color: colors.mutedText },
-  input: { flex: 1, paddingVertical: 14, fontSize: 17, color: colors.text },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 68 },
+  field: { flex: 1, paddingTop: 10 },
+  label: { fontSize: 13, fontWeight: "500", color: colors.mutedText },
+  input: {
+    paddingTop: 4,
+    paddingBottom: 12,
+    fontSize: 17,
+    fontWeight: "500",
+    color: colors.text,
+  },
   suggestion: {
     minHeight: 48,
     justifyContent: "center",
     paddingVertical: 8,
-    marginLeft: 56,
+    marginLeft: 48,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
+  },
+  current: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 8,
   },
   pressed: { opacity: 0.6 },
   action: { fontSize: 17, fontWeight: "600", color: colors.accent },

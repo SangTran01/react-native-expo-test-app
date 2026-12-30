@@ -63,6 +63,15 @@ export function hasLiveData({ id }: Pick<CommuteLine, "id">): boolean {
   return id.startsWith("ttc-");
 }
 
+const LIGHT_RAIL = /^ttc-(5|6|5\d\d|301|304|305|306|310)$/;
+
+/** Names the icon for a line. Night streetcars are numbered among the buses. */
+export function getLineIcon({ id }: Pick<CommuteLine, "id">) {
+  if (/^ttc-[124]$/.test(id)) return "subway";
+  if (LIGHT_RAIL.test(id)) return "lightRail";
+  return id.startsWith("go-") ? "train" : "bus";
+}
+
 /** Formats a line as "510 Spadina northbound", or "Line 2" for both directions. */
 export function formatLine({
   name,

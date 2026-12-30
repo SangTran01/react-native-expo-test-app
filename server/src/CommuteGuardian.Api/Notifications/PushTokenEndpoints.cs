@@ -81,7 +81,7 @@ public static partial class PushTokenEndpoints
         try
         {
             var ticket = await expo.SendAsync(
-                new PushMessage(device.PushToken, "Notifications are on", "This is a test. You’ll hear from us only when something is wrong."),
+                new PushMessage(device.PushToken, "✅ Notifications are on", "This is a test. You’ll hear from us only when something is wrong."),
                 cancellationToken);
             return ticket.IsOk
                 ? Results.NoContent()

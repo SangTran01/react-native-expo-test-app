@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 
 import { findRoutes } from "@/api/tripsApi";
-import { colors } from "@/theme";
+import { colors, shared } from "@/theme";
 import type { Place, RouteOption } from "@/trips/types";
 import { useSearch } from "@/trips/useSearch";
 
@@ -47,9 +47,10 @@ export function TripPlanner({
 
   return (
     <>
-      <View style={styles.card}>
+      <View style={[shared.card, styles.card]}>
         <PlaceInput
           label="From"
+          icon="start"
           placeholder="Address, station or place"
           place={from}
           onChange={(place) => change(() => setFrom(place))}
@@ -58,6 +59,7 @@ export function TripPlanner({
         <View style={styles.divider} />
         <PlaceInput
           label="To"
+          icon="pin"
           placeholder="Address, station or place"
           place={to}
           onChange={(place) => change(() => setTo(place))}
@@ -78,13 +80,13 @@ export function TripPlanner({
         />
       )}
       {results?.length === 0 && (
-        <Text accessibilityRole="alert" style={styles.message}>
+        <Text accessibilityRole="alert" style={shared.message}>
           No transit routes found. Try a nearby address or station.
         </Text>
       )}
       {!!results?.length && (
         <>
-          <Text style={styles.heading}>
+          <Text style={shared.heading}>
             {route ? "Your route" : "Choose a route"}
           </Text>
           {(route ? [route] : results).map((option) => (
@@ -104,7 +106,7 @@ export function TripPlanner({
         </>
       )}
 
-      <Text style={styles.note}>
+      <Text style={shared.note}>
         Your start and destination are sent to Transitous to find routes. Only
         the lines and stops are saved. Routes by{" "}
         <Text
@@ -131,19 +133,11 @@ export function TripPlanner({
 }
 
 const styles = StyleSheet.create({
-  card: {
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: colors.card,
+  card: { paddingVertical: 4 },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 48,
+    backgroundColor: colors.border,
   },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  heading: {
-    marginTop: 8,
-    fontSize: 17,
-    fontWeight: "600",
-    color: colors.text,
-  },
-  message: { fontSize: 17, color: colors.text },
-  note: { fontSize: 14, color: colors.mutedText },
   link: { color: colors.accent, textDecorationLine: "underline" },
 });

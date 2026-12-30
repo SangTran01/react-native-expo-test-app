@@ -1,8 +1,12 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Fragment } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { formatLine, hasLiveData } from "@/commutes/lines";
-import { colors } from "@/theme";
+import { formatLine, getLineIcon, hasLiveData } from "@/commutes/lines";
+import { colors, shared } from "@/theme";
 import type { RouteOption } from "@/trips/types";
+
+import { Badge } from "./Badge";
+import { Icon } from "./Icon";
 
 type Props = { route: RouteOption; selected: boolean; onPress: () => void };
 
@@ -18,23 +22,46 @@ export function RouteCard({ route, selected, onPress }: Props) {
       aria-checked={selected}
       onPress={onPress}
       style={({ pressed }) => [
+        shared.card,
         styles.card,
         selected && styles.selected,
         pressed && styles.pressed,
       ]}
     >
-      <Text style={styles.title}>
-        {lines.map((line) => line.name).join(" → ")}
-      </Text>
-      <Text style={styles.summary}>
-        About {minutes} min · {formatTransfers(lines.length - 1)} ·{" "}
-        {walkMinutes} min walking
-      </Text>
-      {lines.map((line) => (
-        <Text key={line.id} style={styles.detail}>
-          {formatLine(line)}: {line.from} to {line.to}
+      <View style={styles.top}>
+        <Text style={styles.minutes}>
+          {minutes} <Text style={styles.unit}>min</Text>
         </Text>
-      ))}
+        <View style={styles.walk}>
+          <Icon name="walk" size={16} color={colors.mutedText} />
+          <Text style={styles.detail}>
+            {walkMinutes} min walking · {formatTransfers(lines.length - 1)}
+          </Text>
+        </View>
+      </View>
+      <View style={styles.lines}>
+        {lines.map((line, index) => (
+          <Fragment key={line.id}>
+            {index > 0 && (
+              <Icon name="next" size={12} color={colors.mutedText} />
+            )}
+            <Badge
+              label={line.name}
+              icon={getLineIcon(line)}
+              tone={hasLiveData(line) ? "ok" : "unknown"}
+            />
+          </Fragment>
+        ))}
+      </View>
+      {selected ? (
+        lines.map((line) => (
+          <Text key={line.id} style={styles.detail}>
+            {formatLine(line)}: {line.from} to {line.to}
+          </Text>
+        ))
+      ) : (
+        <Text style={styles.detail}>Get on at {lines[0].from}</Text>
+      )}
       {unwatched.length > 0 && (
         <Text style={styles.warning}>
           No live alerts yet for{" "}
@@ -51,18 +78,31 @@ function formatTransfers(count: number): string {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    gap: 4,
-    padding: 16,
-    borderWidth: 2,
-    borderColor: colors.card,
-    borderRadius: 16,
-    backgroundColor: colors.card,
-  },
+  card: { gap: 8, borderWidth: 2, borderColor: colors.card },
   selected: { borderColor: colors.accent },
   pressed: { opacity: 0.6 },
-  title: { fontSize: 19, fontWeight: "600", color: colors.text },
-  summary: { marginBottom: 4, fontSize: 16, color: colors.text },
-  detail: { fontSize: 15, color: colors.mutedText },
-  warning: { marginTop: 4, fontSize: 15, color: colors.problem },
+  top: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 4,
+  },
+  minutes: { fontSize: 26, fontWeight: "800", color: colors.text },
+  unit: { fontSize: 16, fontWeight: "600" },
+  walk: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  lines: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 4,
+  },
+  detail: {
+    flexShrink: 1,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.mutedText,
+  },
+  warning: { fontSize: 15, color: colors.problem },
 });

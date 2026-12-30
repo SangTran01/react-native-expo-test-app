@@ -1,13 +1,12 @@
 import { router } from "expo-router";
-import { StyleSheet, Text } from "react-native";
 
 import { useCommutes } from "@/commutes/CommutesContext";
 import { Button } from "@/components/Button";
 import { CommuteCard } from "@/components/CommuteCard";
+import { EmptyState } from "@/components/EmptyState";
 import { LoadingOrError } from "@/components/LoadingOrError";
 import { NotificationsCard } from "@/components/NotificationsCard";
 import { Screen } from "@/components/Screen";
-import { colors } from "@/theme";
 
 export default function CommutesScreen() {
   const { isReady, loadError, reload, commutes } = useCommutes();
@@ -24,23 +23,34 @@ export default function CommutesScreen() {
     );
   }
 
+  const addCommute = () => router.push("/add-commute");
+
+  if (commutes.length === 0) {
+    return (
+      <Screen title="Commutes">
+        <EmptyState
+          icon="lightRail"
+          title="No commutes yet"
+          message="Add the trips you make regularly, and this app will watch them for you."
+          action="Add commute"
+          onPress={addCommute}
+        />
+      </Screen>
+    );
+  }
+
   return (
     <Screen title="Commutes">
-      {commutes.length === 0 && (
-        <Text style={styles.message}>
-          Add the trips you make regularly, and this app will watch them for
-          you.
-        </Text>
-      )}
       {commutes.map((commute) => (
         <CommuteCard key={commute.id} commute={commute} />
       ))}
-      <Button title="Add commute" onPress={() => router.push("/add-commute")} />
-      {commutes.length > 0 && <NotificationsCard />}
+      <Button
+        title="Add commute"
+        icon="add"
+        variant="filled"
+        onPress={addCommute}
+      />
+      <NotificationsCard />
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  message: { fontSize: 17, color: colors.text },
-});

@@ -1,6 +1,6 @@
-import { ActivityIndicator, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
-import { colors } from "@/theme";
+import { colors, shared } from "@/theme";
 
 import { Button } from "./Button";
 
@@ -16,19 +16,24 @@ type Props = {
 export function LoadingOrError({ error, message, onRetry }: Props) {
   if (!error) {
     return (
-      <ActivityIndicator accessibilityLabel="Loading" color={colors.accent} />
+      <ActivityIndicator
+        accessibilityLabel="Loading"
+        color={colors.accent}
+        style={styles.loading}
+      />
     );
   }
   return (
-    <>
-      <Text accessibilityRole="alert" style={styles.message}>
+    <View style={[shared.card, styles.card]}>
+      <Text accessibilityRole="alert" style={shared.message}>
         {message} {error}
       </Text>
       <Button title="Try again" onPress={onRetry} />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  message: { fontSize: 17, color: colors.text },
+  loading: { padding: 24 },
+  card: { gap: 16 },
 });

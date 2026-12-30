@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
@@ -118,7 +119,7 @@ public sealed class CommuteNotifier(
         CancellationToken cancellationToken)
     {
         var hasStarted = localNow >= date.ToDateTime(commute.LeaveFrom);
-        var title = $"{commute.Name}: {(hasStarted ? "problem on your route" : "consider leaving early")}";
+        var title = hasStarted ? "⚠️ Problem on your route" : "⚠️ Consider leaving early";
         var body = string.Join('\n', problems.Select(problem =>
             $"{LineCatalog.GetName(commute.Lines.First(line => line.LineId == problem.LineId))}: {problem.Summary}"));
         if (body.Length > MaxBodyLength)
@@ -131,6 +132,7 @@ public sealed class CommuteNotifier(
             device.PushToken,
             title,
             body,
+            Subtitle: $"{commute.Name} · {FormatWindow(commute.LeaveFrom, commute.LeaveUntil)}",
             Ttl: Math.Max(secondsLeft, 60),
             CollapseId: $"{commute.Id:N}-{date:yyyyMMdd}",
             Data: new { commuteId = commute.Id });
@@ -168,6 +170,13 @@ public sealed class CommuteNotifier(
         // Saved one at a time, so that a later failure can't cause this one to be sent twice.
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Sent a notification about {Count} problems", problems.Count);
+    }
+
+    /// <summary>Formats times as the app does, such as "7:45–8:15 AM".</summary>
+    private static string FormatWindow(TimeOnly from, TimeOnly until)
+    {
+        var start = from.ToString(from.Hour < 12 == until.Hour < 12 ? "h:mm" : "h:mm tt", CultureInfo.InvariantCulture);
+        return $"{start}–{until.ToString("h:mm tt", CultureInfo.InvariantCulture)}";
     }
 
     private async Task CheckReceiptsAsync(CancellationToken cancellationToken)

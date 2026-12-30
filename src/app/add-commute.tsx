@@ -11,17 +11,16 @@ import {
 
 import { explainError } from "@/api/client";
 import { useCommutes } from "@/commutes/CommutesContext";
-import { DAY_NAMES } from "@/commutes/format";
-import type { NewCommute, Weekday } from "@/commutes/types";
+import type { NewCommute } from "@/commutes/types";
 import { Button } from "@/components/Button";
-import { Chip } from "@/components/Chip";
+import { DayPicker } from "@/components/DayPicker";
 import { LinePicker } from "@/components/LinePicker";
+import { Segments } from "@/components/Segments";
 import { TimeRow } from "@/components/TimeRow";
 import { TripPlanner } from "@/components/TripPlanner";
-import { colors } from "@/theme";
+import { colors, shared } from "@/theme";
 import type { RouteOption } from "@/trips/types";
 
-const WEEKDAYS: Weekday[] = [1, 2, 3, 4, 5, 6, 7];
 const MAX_NAME_LENGTH = 40;
 
 export default function AddCommuteScreen() {
@@ -88,6 +87,16 @@ export default function AddCommuteScreen() {
         }}
       />
 
+      <Segments
+        options={[
+          { value: "plan", label: "Plan a trip" },
+          { value: "lines", label: "Choose lines" },
+        ]}
+        value={byHand ? "lines" : "plan"}
+        disabled={saving}
+        onChange={switchMode}
+      />
+
       {byHand ? (
         <LinePicker
           lines={draft.lines}
@@ -105,19 +114,13 @@ export default function AddCommuteScreen() {
       {(byHand || route) && (
         <>
           <Text style={styles.heading}>Days</Text>
-          <View style={styles.chips}>
-            {WEEKDAYS.map((day) => (
-              <Chip
-                key={day}
-                label={DAY_NAMES[day - 1]}
-                selected={draft.days.includes(day)}
-                onPress={() => update({ days: toggle(draft.days, day) })}
-              />
-            ))}
-          </View>
+          <DayPicker
+            days={draft.days}
+            onToggle={(day) => update({ days: toggle(draft.days, day) })}
+          />
 
           <Text style={styles.heading}>When you leave</Text>
-          <View style={styles.card}>
+          <View style={[shared.card, styles.times]}>
             {byHand && (
               <TimeRow
                 label="Earliest"
@@ -149,20 +152,16 @@ export default function AddCommuteScreen() {
               {error}
             </Text>
           )}
-          <Button
-            title={saving ? "Saving…" : "Save commute"}
-            variant="filled"
-            disabled={saving}
-            onPress={save}
-          />
+          <View style={styles.save}>
+            <Button
+              title={saving ? "Saving…" : "Save commute"}
+              variant="filled"
+              disabled={saving}
+              onPress={save}
+            />
+          </View>
         </>
       )}
-
-      <Button
-        title={byHand ? "Plan a trip instead" : "Choose lines myself"}
-        disabled={saving}
-        onPress={switchMode}
-      />
     </ScrollView>
   );
 }
@@ -208,26 +207,18 @@ const styles = StyleSheet.create({
     maxWidth: 600,
     alignSelf: "center",
     padding: 20,
+    paddingBottom: 40,
     gap: 12,
   },
-  heading: {
-    marginTop: 8,
-    fontSize: 17,
-    fontWeight: "600",
-    color: colors.text,
-  },
+  heading: { ...StyleSheet.flatten(shared.heading), marginTop: 12 },
   input: {
-    padding: 14,
-    borderRadius: 12,
+    padding: 16,
+    borderRadius: 20,
     fontSize: 17,
     color: colors.text,
     backgroundColor: colors.card,
   },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  card: {
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: colors.card,
-  },
+  times: { paddingVertical: 4 },
+  save: { marginTop: 12 },
   error: { fontSize: 16, fontWeight: "600", color: colors.problem },
 });
