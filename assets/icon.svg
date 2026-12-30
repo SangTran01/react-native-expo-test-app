@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b6cf0"/>
-      <stop offset="1" stop-color="#1a43bd"/>
+      <stop offset="0" stop-color="#17755c"/>
+      <stop offset="1" stop-color="#0a4133"/>
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" fill="url(#sky)"/>
@@ -15,9 +15,9 @@
   <g mask="url(#gap)">
     <path d="M336 770L264 882M616 770L688 882" stroke="#ffffff" stroke-width="54" stroke-linecap="round"/>
     <path d="M236 386Q236 196 426 196H526Q716 196 716 386V664Q716 784 596 784H356Q236 784 236 664Z" fill="#ffffff"/>
-    <rect x="306" y="336" width="340" height="210" rx="52" fill="#1f4fd8"/>
-    <circle cx="340" cy="665" r="42" fill="#1f4fd8"/>
-    <circle cx="612" cy="665" r="42" fill="#1f4fd8"/>
+    <rect x="306" y="336" width="340" height="210" rx="52" fill="#0f5c48"/>
+    <circle cx="340" cy="665" r="42" fill="#0f5c48"/>
+    <circle cx="612" cy="665" r="42" fill="#0f5c48"/>
   </g>
   <circle cx="706" cy="244" r="140" fill="#ff7a1a"/>
   <rect x="687" y="164" width="38" height="98" rx="19" fill="#ffffff"/>
