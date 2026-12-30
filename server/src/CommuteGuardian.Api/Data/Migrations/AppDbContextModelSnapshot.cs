@@ -259,6 +259,8 @@ namespace CommuteGuardian.Api.Data.Migrations
 
                             b1.Property<string>("To");
 
+                            b1.PrimitiveCollection<string>("Via");
+
                             b1.HasKey("CommuteId", "__synthesizedOrdinal");
 
                             b1.ToTable("Commutes");

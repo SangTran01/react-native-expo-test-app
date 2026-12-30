@@ -104,6 +104,7 @@ public sealed class TripEndpointsTests : IDisposable
             ],
             option.Lines.Select(line => (line.Id, line.Name, line.Direction, line.From, line.To)));
         Assert.Equal(["7349", "7350", "14816"], option.Lines[0].StopIds!);
+        Assert.Equal(["Spadina Ave at Nassau St"], option.Lines[0].Via!);
     }
 
     [Fact]

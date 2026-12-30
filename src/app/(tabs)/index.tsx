@@ -95,6 +95,7 @@ function Report({ next, now }: { next: NextCommute; now: Date }) {
         <TripTimeline
           lines={lines}
           stops={commute.lines}
+          arrivals={report.arrivals}
           boardAt={report.leave?.boardAt}
         />
       </Trip>

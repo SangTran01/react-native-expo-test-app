@@ -6,6 +6,7 @@ namespace CommuteGuardian.Api.Commutes;
 
 /// <param name="Direction">Such as "northbound", or null for both directions.</param>
 /// <param name="Name">Always set in responses. In requests, needed only for lines that aren't in /api/lines.</param>
+/// <param name="Via">Names of the stops between <paramref name="From"/> and <paramref name="To"/>, or null if they aren't known.</param>
 /// <param name="StopIds">TTC stops the commute passes, or empty to watch the whole line.</param>
 public sealed record CommuteLineDto(
     string? Id,
@@ -13,7 +14,8 @@ public sealed record CommuteLineDto(
     string? Name = null,
     string? From = null,
     string? To = null,
-    List<string>? StopIds = null);
+    List<string>? StopIds = null,
+    List<string>? Via = null);
 
 /// <summary>How long each part of a trip takes, for one planned to arrive on time. See <see cref="ArrivalPlan"/>.</summary>
 public sealed record ArrivalPlanDto(string? ArriveBy, int WalkMinutes, int RideMinutes, int RestMinutes);
@@ -139,6 +141,7 @@ public sealed partial record CommuteRequest(
                 Direction = item.Direction,
                 From = item.From,
                 To = item.To,
+                Via = item.Via,
                 StopIds = item.StopIds ?? [],
             });
         }
@@ -155,6 +158,7 @@ public sealed partial record CommuteRequest(
             && (item.Direction is null || (line?.Directions ?? AnyDirection).Contains(item.Direction))
             && item.From is not { Length: > MaxStopNameLength }
             && item.To is not { Length: > MaxStopNameLength }
+            && (item.Via is null || (item.Via.Count <= MaxStops && item.Via.All(name => name is { Length: > 0 and <= MaxStopNameLength })))
             && (item.StopIds is null || (item.StopIds.Count <= MaxStops && item.StopIds.All(id => StopId().IsMatch(id ?? ""))));
     }
 
@@ -198,7 +202,7 @@ public sealed record CommuteResponse(
         commute.Name,
         commute.Lines
             .Select(line => new CommuteLineDto(
-                line.LineId, line.Direction, LineCatalog.GetName(line), line.From, line.To, line.StopIds))
+                line.LineId, line.Direction, LineCatalog.GetName(line), line.From, line.To, line.StopIds, line.Via))
             .ToList(),
         commute.Days,
         commute.LeaveFrom.ToString(TimeFormat, CultureInfo.InvariantCulture),

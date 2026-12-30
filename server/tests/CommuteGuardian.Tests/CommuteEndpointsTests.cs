@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
+using CommuteGuardian.Api.Data;
 using CommuteGuardian.Api.Reports;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CommuteGuardian.Tests;
@@ -62,7 +64,7 @@ public sealed class CommuteEndpointsTests : IDisposable
     public async Task Saves_the_stops_and_other_lines_of_a_planned_trip()
     {
         var phone = CreateClient(Secret('a'));
-        CommuteLineDto bus = new("ttc-929", "northbound", "929 Dufferin Express", "Queen St", "Dufferin Station", ["1", "2"]);
+        CommuteLineDto bus = new("ttc-929", "northbound", "929 Dufferin Express", "Queen St", "Dufferin Station", ["1", "2"], ["Bloor St", "Hallam St"]);
         CommuteLineDto miWay = new("other-miway-126", null, "MiWay 126", StopIds: []);
 
         var created = await CreateAsync(phone, ToWork with { Lines = [bus, miWay] });
@@ -73,6 +75,20 @@ public sealed class CommuteEndpointsTests : IDisposable
         Assert.Equal(
             [("929 Dufferin Express", LineStatus.Problem), ("MiWay 126", LineStatus.Unavailable)],
             (await GetReportAsync(phone, created.Id)).Lines.Select(line => (line.Name, line.Status)));
+    }
+
+    [Fact]
+    public async Task Still_reads_commutes_saved_without_stop_names()
+    {
+        var phone = CreateClient(Secret('a'));
+        await CreateAsync(phone, ToWork);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Commutes SET Lines = json_remove(Lines, '$[0].Via')"));
+        }
+
+        Assert.Null(Assert.Single(await ListAsync(phone)).Lines[0].Via);
     }
 
     [Fact]
@@ -110,6 +126,7 @@ public sealed class CommuteEndpointsTests : IDisposable
         { "lines", ToWork with { Lines = [new("ttc-3000", Name: "Too long")] } },
         { "lines", ToWork with { Lines = [new("ttc-29", "outbound", "29 Dufferin")] } },
         { "lines", ToWork with { Lines = [new("ttc-1", StopIds: ["not a stop"])] } },
+        { "lines", ToWork with { Lines = [new("ttc-1", Via: [""])] } },
         { "lines", ToWork with { Lines = [null] } },
         { "lines", ToWork with { Lines = [new("ttc-510", "eastbound")] } },
         { "lines", ToWork with { Lines = [new("ttc-2", "eastbound"), new("ttc-2", "westbound")] } },

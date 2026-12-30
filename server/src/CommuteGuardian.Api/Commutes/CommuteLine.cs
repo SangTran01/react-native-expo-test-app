@@ -18,6 +18,9 @@ public sealed class CommuteLine
     /// <summary>Name of the stop to get off at, if known.</summary>
     public string? To { get; init; }
 
+    /// <summary>Names of the stops in between, if known.</summary>
+    public List<string>? Via { get; init; }
+
     /// <summary>TTC stop IDs from getting on to getting off, or empty to watch the whole line.</summary>
     public List<string> StopIds { get; init; } = [];
 }

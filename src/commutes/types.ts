@@ -11,6 +11,8 @@ export type CommuteLine = {
   /** Names of the stops to get on and off at, if known. */
   from: string | null;
   to: string | null;
+  /** Names of the stops in between. Null if they aren't known. */
+  via: string[] | null;
   /** The TTC stops passed, or empty to watch the whole line. */
   stopIds: string[];
 };
@@ -58,10 +60,20 @@ export type LeaveTime = {
   boardAt: string | null;
 };
 
+/** When the next streetcars or buses reach the stop where a commute starts. */
+export type Arrivals = {
+  /** Whether the trip is still too far off to look them up. */
+  isTooEarly: boolean;
+  /** Soonest first, as UTC dates. Empty if the TTC gives none. */
+  times: string[];
+};
+
 /** The state of a commute's lines right now. */
 export type CommuteReport = {
   /** Set only for a commute planned to arrive on time, shortly before it starts. */
   leave: LeaveTime | null;
+  /** Null if the first line has no live times, or its stop isn't known. */
+  arrivals: Arrivals | null;
   /** When the server last read the TTC feed. */
   checkedAt: string | null;
   lines: LineReport[];

@@ -43,6 +43,8 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 
 A commute can be planned by when to arrive. The timetable gives the usual time to leave, with 5 minutes to spare. Shortly before, the TTC's live streetcar and bus times adjust it.
 
+From 30 minutes before any trip, Today also counts down to the next three streetcars or buses at the first stop. Some on the same route turn off early, so those that don't follow the planned stops are left out. Later lines show where to get on but no times, because the vehicles due now will be gone by then. Each line opens to list the stops in between. Commutes saved before these were kept need their route chosen again to show them.
+
 The margins come from 25 minutes of predictions recorded on a weekday afternoon. Ten minutes ahead, the 510 was typically 1.1 minutes out, and within 3.1 minutes nine times in ten. About a fifth of Line 2's predictions disappeared before the train came, so the subway uses the timetable. Rush hour still needs checking.
 
 Changing the arrival time of a saved commute moves the time to leave by the same amount, because the start isn't stored and so the trip can't be looked up again. Choosing the route again checks the timetable.

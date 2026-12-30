@@ -8,6 +8,8 @@ public static class LineCatalog
 {
     private const string TtcPrefix = "ttc-";
 
+    private static readonly string[] RapidTransit = ["1", "2", "4", "5", "6"];
+
     private static readonly string[] NorthSouth = ["northbound", "southbound"];
     private static readonly string[] EastWest = ["eastbound", "westbound"];
 
@@ -46,6 +48,9 @@ public static class LineCatalog
     /// <summary>Returns the line's route ID in the TTC feed, or null if it isn't a TTC line.</summary>
     public static string? GetTtcRouteId(string id) =>
         id.StartsWith(TtcPrefix, StringComparison.Ordinal) ? id[TtcPrefix.Length..] : null;
+
+    /// <summary>Whether the TTC predicts when it reaches each stop. The feed that does has no subway or LRT lines.</summary>
+    public static bool HasLiveTimes(string id) => GetTtcRouteId(id) is { } routeId && !RapidTransit.Contains(routeId);
 
     private static TransitLine Ttc(string routeId, string name, string[] directions) =>
         new(TtcPrefix + routeId, name, "TTC", directions);

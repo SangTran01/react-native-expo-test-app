@@ -72,6 +72,16 @@ export function getLineIcon({ id }: Pick<CommuteLine, "id">) {
   return id.startsWith("go-") ? "train" : "bus";
 }
 
+/** Says where to get on, such as "Wait at Spadina Ave at Dundas St West". */
+export function formatBoarding({
+  id,
+  from,
+}: Pick<CommuteLine, "id" | "from">): string | null {
+  if (!from) return null;
+  const hasStations = /^ttc-[1-6]$/.test(id) || id.startsWith("go-");
+  return `${hasStations ? "Get on at" : "Wait at"} ${from}`;
+}
+
 /** Formats a line as "510 Spadina northbound", or "Line 2" for both directions. */
 export function formatLine({
   name,

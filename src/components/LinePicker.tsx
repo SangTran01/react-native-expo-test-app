@@ -22,7 +22,15 @@ export function LinePicker({ lines, onChange }: Props) {
         ? others
         : [
             ...lines,
-            { id, name, direction: null, from: null, to: null, stopIds: [] },
+            {
+              id,
+              name,
+              direction: null,
+              from: null,
+              to: null,
+              via: null,
+              stopIds: [],
+            },
           ],
     );
   }

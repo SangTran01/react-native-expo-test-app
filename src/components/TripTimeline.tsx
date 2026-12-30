@@ -1,12 +1,14 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import { capitalize, formatTime } from "@/commutes/format";
-import { getLineIcon, hasLiveData } from "@/commutes/lines";
-import type { CommuteLine, LineReport } from "@/commutes/types";
+import { formatBoarding, getLineIcon, hasLiveData } from "@/commutes/lines";
+import type { Arrivals, CommuteLine, LineReport } from "@/commutes/types";
 import { colors, shared } from "@/theme";
 
 import { Badge } from "./Badge";
 import { IconCircle } from "./Icon";
+import { NextArrivals } from "./NextArrivals";
+import { StopsBetween } from "./StopsBetween";
 
 type Props = {
   /** Null if the lines haven't been checked. */
@@ -15,22 +17,30 @@ type Props = {
   checkedAt?: string;
   /** The same lines as they were saved, which say where to get on and off. */
   stops: CommuteLine[];
-  /** When the first line is due, if live times are known. */
+  /** When the next vehicles reach the first stop, if that can be known. */
+  arrivals?: Arrivals | null;
+  /** When the one to catch is due, for a trip planned to arrive on time. */
   boardAt?: string | null;
 };
 
 /** The trip from first line to last stop, with what's wrong on the way. */
-export function TripTimeline({ lines, checkedAt, stops, boardAt }: Props) {
+export function TripTimeline({
+  lines,
+  checkedAt,
+  stops,
+  arrivals,
+  boardAt,
+}: Props) {
   const destination = stops.at(-1)?.to;
   return (
     <View style={shared.card}>
       {stops.map((line, index) => {
         const isLast = index === stops.length - 1 && !destination;
-        const from = line.from;
+        const boarding = formatBoarding(line);
         const report = lines?.find((item) => item.id === line.id);
         const hasProblem = report?.status === "problem";
         return (
-          <View key={line.id} accessible style={styles.step}>
+          <View key={line.id} style={styles.step}>
             <View style={styles.rail}>
               <IconCircle
                 name={getLineIcon(line)}
@@ -40,28 +50,39 @@ export function TripTimeline({ lines, checkedAt, stops, boardAt }: Props) {
               {!isLast && <View style={styles.connector} />}
             </View>
             <View style={[styles.content, !isLast && styles.spaced]}>
-              <View style={styles.row}>
-                <Text style={styles.name}>{line.name}</Text>
-                {report && <Badge {...getStatus(report, checkedAt)} />}
+              <View accessible style={styles.about}>
+                <View style={styles.row}>
+                  <Text style={styles.name}>
+                    {index > 0 && "Transfer to "}
+                    {line.name}
+                  </Text>
+                  {report && <Badge {...getStatus(report, checkedAt)} />}
+                </View>
+                {boarding && <Text style={styles.boarding}>{boarding}</Text>}
+                {(line.direction || line.to) && (
+                  <Text style={styles.detail}>
+                    {capitalize(
+                      [line.direction, line.to && `to ${line.to}`]
+                        .filter(Boolean)
+                        .join(" "),
+                    )}
+                  </Text>
+                )}
+                {index === 0 && arrivals && <NextArrivals {...arrivals} />}
+                {index === 0 && boardAt && (
+                  <Text style={styles.detail}>
+                    Catch the one due at {formatTime(boardAt)}
+                  </Text>
+                )}
+                {report?.problems.map((problem) => (
+                  <Text key={problem} style={styles.problem}>
+                    {problem}
+                  </Text>
+                ))}
               </View>
-              {(line.direction || from) && (
-                <Text style={styles.detail}>
-                  {[
-                    line.direction && capitalize(line.direction),
-                    from && `from ${from}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                </Text>
+              {line.via && line.via.length > 0 && (
+                <StopsBetween names={line.via} />
               )}
-              {index === 0 && boardAt && (
-                <Text style={styles.due}>Due at {formatTime(boardAt)}</Text>
-              )}
-              {report?.problems.map((problem) => (
-                <Text key={problem} style={styles.problem}>
-                  {problem}
-                </Text>
-              ))}
             </View>
           </View>
         );
@@ -110,6 +131,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   content: { flex: 1, gap: 4, minHeight: 44, justifyContent: "center" },
+  about: { gap: 4 },
   spaced: { paddingBottom: 20 },
   row: {
     flexDirection: "row",
@@ -120,7 +142,12 @@ const styles = StyleSheet.create({
   },
   name: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: colors.text },
   detail: { fontSize: 15, lineHeight: 21, color: colors.mutedText },
-  due: { fontSize: 15, fontWeight: "600", color: colors.accent },
+  boarding: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: "600",
+    color: colors.text,
+  },
   problem: {
     marginTop: 6,
     padding: 12,

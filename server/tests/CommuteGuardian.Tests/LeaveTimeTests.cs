@@ -114,6 +114,15 @@ public sealed class LeaveTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Allows_for_a_temporary_stop()
+    {
+        var commute = await SaveAsync();
+        SetFeed(Vehicle("510", ("100", "08:08"), ("998", "08:12"), ("200", "08:18")));
+
+        Assert.Equal(new LeaveReport("08:02", "08:40", "08:08"), await GetLeaveAsync(commute));
+    }
+
+    [Fact]
     public async Task Ignores_vehicles_that_are_no_use()
     {
         var commute = await SaveAsync();
@@ -126,7 +135,9 @@ public sealed class LeaveTimeTests : IDisposable
             cancelled,
             skipping,
             Vehicle("511", ("100", "08:08"), ("200", "08:18")),
-            Vehicle("510", ("999", "08:08")));
+            Vehicle("510", ("999", "08:08")),
+            // Turns off before the stop to get off at.
+            Vehicle("510", ("100", "08:08"), ("150", "08:10"), ("998", "08:12"), ("999", "08:14")));
 
         Assert.Equal(new LeaveReport("08:04", null, null), await GetLeaveAsync(commute));
     }
@@ -162,15 +173,64 @@ public sealed class LeaveTimeTests : IDisposable
 
         SetTime("07:33");
         Assert.Null(await GetLeaveAsync(commute));
+        Assert.Equal(0, _reads);
+        // Too soon to choose one, although the next arrivals are listed.
         SetTime("07:37");
         Assert.Equal(new LeaveReport("08:04", null, null), await GetLeaveAsync(commute));
-        Assert.Equal(0, _reads);
+
+        _reads = 0;
 
         SetTime("07:54");
         SetLiveTimes("08:08");
         await GetLeaveAsync(commute);
         await GetLeaveAsync(commute);
         Assert.Equal(1, _reads);
+    }
+
+    [Theory]
+    // The next three, without one that has gone.
+    [InlineData("07:53 07:54 08:01 08:09 08:20", "07:54 08:01 08:09")]
+    [InlineData("", "")]
+    public async Task Lists_the_next_arrivals_whichever_time_was_chosen(string due, string expected)
+    {
+        var commute = await SaveAsync(ToWork with { Arrival = null });
+        SetLiveTimes(due.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        var arrivals = await GetArrivalsAsync(commute);
+
+        Assert.False(arrivals!.IsTooEarly);
+        Assert.All(arrivals.Times, time => Assert.Equal(DateTimeKind.Utc, time.Kind));
+        Assert.Equal(
+            expected.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(time => At(time).UtcDateTime), arrivals.Times);
+    }
+
+    [Theory]
+    [InlineData("07:33", true)]
+    [InlineData("07:34", false)]
+    [InlineData("08:34", false)]
+    [InlineData("08:35", true)]
+    public async Task Looks_up_arrivals_only_around_the_trip(string time, bool isTooEarly)
+    {
+        var commute = await SaveAsync(ToWork with { Arrival = null });
+        SetTime(time);
+        SetLiveTimes("08:50");
+
+        var arrivals = await GetArrivalsAsync(commute);
+
+        Assert.Equal((isTooEarly, isTooEarly ? 0 : 1, isTooEarly ? 0 : 1), (arrivals!.IsTooEarly, arrivals.Times.Count, _reads));
+    }
+
+    [Fact]
+    public async Task Leaves_out_arrivals_it_cannot_know()
+    {
+        // The subway, a line with no stop chosen, and one that isn't the TTC's.
+        foreach (var line in new CommuteLineDto[]
+            { new("ttc-2", "westbound", StopIds: ["100", "200"]), new("ttc-510"), new("go-barrie") })
+        {
+            Assert.Null(await GetArrivalsAsync(await SaveAsync(ToWork with { Arrival = null, Lines = [line] })));
+        }
+
+        Assert.Equal(0, _reads);
     }
 
     [Fact]
@@ -318,6 +378,12 @@ public sealed class LeaveTimeTests : IDisposable
     {
         var report = await _phone.GetFromJsonAsync<JsonElement>($"/api/commutes/{commute.Id}/report");
         return report.GetProperty("leave").Deserialize<LeaveReport>(JsonSerializerOptions.Web);
+    }
+
+    private async Task<ArrivalsReport?> GetArrivalsAsync(CommuteResponse commute)
+    {
+        var report = await _phone.GetFromJsonAsync<JsonElement>($"/api/commutes/{commute.Id}/report");
+        return report.GetProperty("arrivals").Deserialize<ArrivalsReport>(JsonSerializerOptions.Web);
     }
 
     private async Task RecordAsync(params TransitAlert[] alerts)

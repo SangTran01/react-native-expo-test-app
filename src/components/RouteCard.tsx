@@ -2,7 +2,12 @@ import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { formatTime } from "@/commutes/format";
-import { formatLine, getLineIcon, hasLiveData } from "@/commutes/lines";
+import {
+  formatBoarding,
+  formatLine,
+  getLineIcon,
+  hasLiveData,
+} from "@/commutes/lines";
 import { colors, shared } from "@/theme";
 import type { RouteOption } from "@/trips/types";
 
@@ -57,15 +62,13 @@ export function RouteCard({ route, selected, onPress }: Props) {
           </Fragment>
         ))}
       </View>
-      {selected ? (
+      <Text style={styles.boarding}>{formatBoarding(lines[0])}</Text>
+      {selected &&
         lines.map((line) => (
           <Text key={line.id} style={styles.detail}>
             {formatLine(line)}: {line.from} to {line.to}
           </Text>
-        ))
-      ) : (
-        <Text style={styles.detail}>Get on at {lines[0].from}</Text>
-      )}
+        ))}
       {unwatched.length > 0 && (
         <Text style={styles.warning}>
           No live alerts yet for{" "}
@@ -103,6 +106,7 @@ const styles = StyleSheet.create({
     gap: 6,
     marginBottom: 4,
   },
+  boarding: { fontSize: 16, fontWeight: "600", color: colors.text },
   detail: {
     flexShrink: 1,
     fontSize: 15,

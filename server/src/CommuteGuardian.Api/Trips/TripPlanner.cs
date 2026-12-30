@@ -162,7 +162,8 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
             line?.Name ?? GetName(leg, isTtc),
             Shorten(leg.From.Name),
             Shorten(leg.To.Name),
-            isTtc ? stops.Select(stop => stop.StopId?.Replace(TtcPrefix, "")).OfType<string>().Distinct().ToList() : []);
+            isTtc ? stops.Select(stop => stop.StopId?.Replace(TtcPrefix, "")).OfType<string>().Distinct().ToList() : [],
+            stops[1..^1].Select(stop => Shorten(stop.Name)).ToList());
     }
 
     private static string GetOtherId(TransitousLeg leg) =>

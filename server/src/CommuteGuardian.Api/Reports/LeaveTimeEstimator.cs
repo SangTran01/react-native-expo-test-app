@@ -29,7 +29,7 @@ public sealed class LeaveTimeEstimator(LiveTripFeed live)
         var usual = new LeaveTime(date.ToDateTime(commute.LeaveFrom));
         var first = commute.Lines[0];
         if (commute.Arrival is not { } plan
-            || LineCatalog.GetTtcRouteId(first.LineId) is not { } routeId
+            || !LineCatalog.HasLiveTimes(first.LineId)
             || first.StopIds.Count < 2)
         {
             return usual;
@@ -42,7 +42,7 @@ public sealed class LeaveTimeEstimator(LiveTripFeed live)
         }
 
         // The subway isn't in this feed. Its predictions are less reliable, and trains come often.
-        var options = (await live.GetDeparturesAsync(routeId, first.StopIds[0], first.StopIds[^1], cancellationToken))
+        var options = (await live.GetDeparturesAsync(first, cancellationToken))
             .Select(departure =>
             {
                 var boardAt = ToToronto(departure.BoardAt);

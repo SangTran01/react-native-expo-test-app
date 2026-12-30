@@ -1,4 +1,5 @@
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
 using Google.Protobuf;
 using Microsoft.Extensions.Options;
 using TransitRealtime;
@@ -23,17 +24,24 @@ public sealed class LiveTripFeed(
     // Older predictions than this could send someone out for a streetcar that has gone.
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(3);
 
+    // Some streetcars turn off partway, on a branch or a short trip. A single unknown stop could just be a temporary one.
+    private const int MaxOtherStops = 1;
+
     private readonly SemaphoreSlim _reading = new(1, 1);
     private DateTimeOffset _readAt = DateTimeOffset.MinValue;
     private ILookup<string, TripUpdate>? _trips;
 
-    /// <summary>Returns the vehicles due at a stop, soonest first, or none if live times aren't available.</summary>
-    public async Task<List<LiveDeparture>> GetDeparturesAsync(
-        string routeId, string boardStopId, string alightStopId, CancellationToken cancellationToken)
+    /// <summary>Returns the vehicles due where someone gets on a line, soonest first, or none if live times aren't available.</summary>
+    public async Task<List<LiveDeparture>> GetDeparturesAsync(CommuteLine line, CancellationToken cancellationToken)
     {
+        if (LineCatalog.GetTtcRouteId(line.LineId) is not { } routeId || line.StopIds.Count == 0)
+        {
+            return [];
+        }
+
         var trips = await GetTripsAsync(cancellationToken);
         return (trips?[routeId] ?? [])
-            .Select(trip => FindDeparture(trip, boardStopId, alightStopId))
+            .Select(trip => FindDeparture(trip, line.StopIds))
             .OfType<LiveDeparture>()
             .OrderBy(departure => departure.BoardAt)
             .ToList();
@@ -84,9 +92,11 @@ public sealed class LiveTripFeed(
                 .ToLookup(trip => trip.Trip.RouteId);
     }
 
-    private static LiveDeparture? FindDeparture(TripUpdate trip, string boardStopId, string alightStopId)
+    /// <summary>Returns null if the vehicle doesn't stop there, or then leaves the route.</summary>
+    private static LiveDeparture? FindDeparture(TripUpdate trip, List<string> stopIds)
     {
         DateTime? boardAt = null;
+        var otherStops = 0;
         foreach (var stop in trip.StopTimeUpdate)
         {
             if (GetTime(stop) is not { } time)
@@ -94,13 +104,17 @@ public sealed class LiveTripFeed(
                 continue;
             }
 
-            if (boardAt is null && stop.StopId == boardStopId)
+            if (boardAt is null && stop.StopId == stopIds[0])
             {
                 boardAt = time;
             }
-            else if (boardAt is not null && stop.StopId == alightStopId)
+            else if (boardAt is not null && stop.StopId == stopIds[^1])
             {
                 return new LiveDeparture(boardAt.Value, time);
+            }
+            else if (boardAt is not null && !stopIds.Contains(stop.StopId) && ++otherStops > MaxOtherStops)
+            {
+                return null;
             }
         }
 

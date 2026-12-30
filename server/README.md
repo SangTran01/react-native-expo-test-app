@@ -41,7 +41,9 @@ Two optional fields say when to leave:
 
 From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
 
-A `null` direction means both, and leaving out `stopIds` watches the whole line. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
+During the same time, and until `leaveUntil`, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway, an LRT line or GO, or without `stopIds`. Vehicles that turn off the route before the stop to get off at are left out.
+
+A `null` direction means both, and leaving out `stopIds` watches the whole line. `from`, `to` and `via` name the stops to get on and off at and those in between, only to show them. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
 ### Trips
 
