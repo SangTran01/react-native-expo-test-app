@@ -1,6 +1,6 @@
 # Commute Guardian server
 
-Reads the TTC alert feed every minute, records when each alert opens, changes and clears, stores the commutes people save in the app, and reports problems on their lines. Requires the .NET 10 SDK.
+Reads the TTC alert feed every minute, records when each alert opens, changes and clears, stores the commutes people save in the app, reports problems on their lines, and plans trips. Requires the .NET 10 SDK.
 
 Run these from `server/`:
 
@@ -26,13 +26,22 @@ dotnet test
 | `DELETE /api/commutes/{id}` | Deletes a commute |
 | `GET /api/commutes/{id}/report` | Gives the current state of each line: `ok`, `problem` or `unavailable` |
 
-There are no accounts. Every `/api/commutes` request needs `Authorization: Bearer <secret>`, where the secret is at least 32 random bytes that the device creates once and keeps. Only a hash is stored, so a lost secret can't be recovered.
+There are no accounts. Every request here and under [Trips](#trips) needs `Authorization: Bearer <secret>`, where the secret is at least 32 random bytes that the device creates once and keeps. Only a hash is stored, so a lost secret can't be recovered.
 
 ```json
-{ "name": "To work", "lines": [{ "id": "ttc-510", "direction": "northbound" }, { "id": "ttc-2", "direction": null }], "days": [1, 2, 3, 4, 5], "leaveFrom": "07:45", "leaveUntil": "08:15", "enabled": true }
+{ "name": "To work", "lines": [{ "id": "ttc-510", "direction": "northbound", "stopIds": ["7349", "14816"] }, { "id": "ttc-2", "direction": null }], "days": [1, 2, 3, 4, 5], "leaveFrom": "07:45", "leaveUntil": "08:15", "enabled": true }
 ```
 
-A `null` direction means both. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
+A `null` direction means both, and leaving out `stopIds` watches the whole line. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
+
+### Trips
+
+| Request | Does |
+|---|---|
+| `POST /api/places/search` | Finds places near Toronto. Send `{ "text": "high park" }` |
+| `POST /api/routes/search` | Suggests routes. Send `{ "from": { "lat": 43.653, "lon": -79.398 }, "to": { "lat": 43.654, "lon": -79.467 }, "leaveAt": "07:45" }` |
+
+Searches are passed to [Transitous](https://transitous.org/api/) and never stored or logged. Its rules ask for a way to contact whoever runs the server, so `Transitous:Contact` in [appsettings.json](src/CommuteGuardian.Api/appsettings.json) is sent with each search. Change it if you run your own copy.
 
 ### Database
 

@@ -158,8 +158,17 @@ namespace CommuteGuardian.Api.Data.Migrations
 
                             b1.Property<string>("Direction");
 
+                            b1.Property<string>("From");
+
                             b1.Property<string>("LineId")
                                 .IsRequired();
+
+                            b1.Property<string>("Name");
+
+                            b1.PrimitiveCollection<string>("StopIds")
+                                .IsRequired();
+
+                            b1.Property<string>("To");
 
                             b1.HasKey("CommuteId", "__synthesizedOrdinal");
 

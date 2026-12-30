@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { formatLine, getLine } from "@/commutes/lines";
+import { formatLine, hasLiveData } from "@/commutes/lines";
 import type { LineReport } from "@/commutes/types";
 import { colors } from "@/theme";
 
@@ -36,10 +36,10 @@ export function LineList({ lines }: { lines: LineReport[] }) {
   );
 }
 
-function getStatusText({ id, status }: LineReport): string {
-  if (status === "problem") return "Problem";
-  if (status === "ok") return "No problems";
-  return getLine(id)?.hasLiveData ? "No data right now" : "Not available yet";
+function getStatusText(line: LineReport): string {
+  if (line.status === "problem") return "Problem";
+  if (line.status === "ok") return "No problems";
+  return hasLiveData(line) ? "No data right now" : "Not available yet";
 }
 
 const styles = StyleSheet.create({

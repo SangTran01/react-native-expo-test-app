@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
-import { explainError } from "@/api/commutesApi";
+import { explainError } from "@/api/client";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { formatDays, formatWindow } from "@/commutes/format";
 import { formatLine } from "@/commutes/lines";

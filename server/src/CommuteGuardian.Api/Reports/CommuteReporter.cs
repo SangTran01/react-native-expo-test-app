@@ -14,7 +14,7 @@ public enum LineStatus
     Unavailable,
 }
 
-public sealed record LineReport(string Id, string? Direction, LineStatus Status, List<string> Problems);
+public sealed record LineReport(string Id, string Name, string? Direction, LineStatus Status, List<string> Problems);
 
 /// <param name="CheckedAt">When the TTC feed was last read successfully.</param>
 public sealed record CommuteReport(DateTime? CheckedAt, List<LineReport> Lines);
@@ -37,18 +37,19 @@ public sealed class CommuteReporter(AppDbContext db, PollStatus pollStatus, Time
 
         return new CommuteReport(checkedAt, commute.Lines.Select(line =>
         {
-            if (!isCurrent || LineCatalog.Find(line.LineId)?.TtcRouteId is not { } routeId)
+            var name = LineCatalog.GetName(line);
+            if (!isCurrent || LineCatalog.GetTtcRouteId(line.LineId) is not { } routeId)
             {
-                return new LineReport(line.LineId, line.Direction, LineStatus.Unavailable, []);
+                return new LineReport(line.LineId, name, line.Direction, LineStatus.Unavailable, []);
             }
 
             var problems = alerts
-                .Where(alert => AlertRules.Affects(alert, routeId, line.Direction, now))
+                .Where(alert => AlertRules.Affects(alert, routeId, line, now))
                 .Select(alert => AlertRules.Summarize(alert.Header))
                 .Distinct()
                 .ToList();
             var status = problems.Count == 0 ? LineStatus.Ok : LineStatus.Problem;
-            return new LineReport(line.LineId, line.Direction, status, problems);
+            return new LineReport(line.LineId, name, line.Direction, status, problems);
         }).ToList());
     }
 }

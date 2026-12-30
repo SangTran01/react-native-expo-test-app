@@ -4,10 +4,15 @@ export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type Direction = "northbound" | "southbound" | "eastbound" | "westbound";
 
 export type CommuteLine = {
-  /** An ID from lines.ts. */
   id: string;
+  name: string;
   /** Null means both directions. */
   direction: Direction | null;
+  /** Names of the stops to get on and off at, if known. */
+  from: string | null;
+  to: string | null;
+  /** The TTC stops passed, or empty to watch the whole line. */
+  stopIds: string[];
 };
 
 export type Commute = {
@@ -23,7 +28,7 @@ export type Commute = {
 
 export type NewCommute = Omit<Commute, "id" | "enabled">;
 
-export type LineReport = CommuteLine & {
+export type LineReport = Pick<CommuteLine, "id" | "name" | "direction"> & {
   /** "unavailable" means there is no current data, so there may be a problem. */
   status: "ok" | "problem" | "unavailable";
   problems: string[];

@@ -6,6 +6,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
+import { explainError } from "@/api/client";
 import * as api from "@/api/commutesApi";
 
 import { findNextCommute, type NextCommute } from "./nextCommute";
@@ -43,7 +44,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         setIsReady(true);
       },
       (error) => {
-        if (!ignore) setLoadError(api.explainError(error));
+        if (!ignore) setLoadError(explainError(error));
       },
     );
     return () => {

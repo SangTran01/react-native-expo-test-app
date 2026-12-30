@@ -1,4 +1,5 @@
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using CommuteGuardian.Api.Reports;
 
@@ -24,7 +25,17 @@ public class AlertRulesTests
     [InlineData("northbound", false)]
     [InlineData(null, true)]
     public void Matches_the_direction_travelled(string? direction, bool expected) =>
-        Assert.Equal(expected, AlertRules.Affects(Alert(), "510", direction, Now));
+        Assert.Equal(expected, AlertRules.Affects(Alert(), "510", Line(direction), Now));
+
+    [Theory]
+    [InlineData("Detour", "2,3", "3,4", true)]
+    [InlineData("Detour", "1,2", "3,4", false)]
+    [InlineData("NoService", "1,2", "3,4", false)]
+    [InlineData("SignificantDelays", "1,2", "3,4", true)]
+    [InlineData("NoService", "", "3,4", true)]
+    [InlineData("NoService", "1,2", "", true)]
+    public void Ignores_closures_on_other_parts_of_the_line(string effect, string alertStops, string lineStops, bool expected) =>
+        Assert.Equal(expected, AlertRules.Affects(Alert(effect, stops: Split(alertStops)), "510", Line(stops: Split(lineStops)), Now));
 
     [Theory]
     [InlineData("NoService", true)]
@@ -35,7 +46,7 @@ public class AlertRulesTests
     [InlineData("AccessibilityIssue", false)]
     [InlineData("NoEffect", false)]
     public void Ignores_notices_that_are_not_disruptions(string effect, bool expected) =>
-        Assert.Equal(expected, AlertRules.Affects(Alert(effect), "510", null, Now));
+        Assert.Equal(expected, AlertRules.Affects(Alert(effect), "510", Line(), Now));
 
     [Theory]
     [InlineData(-60, 60, true)]
@@ -44,7 +55,7 @@ public class AlertRulesTests
     [InlineData(1, 60, false)]
     [InlineData(-60, 0, false)]
     public void Counts_only_while_it_is_active(int? fromMinutes, int? untilMinutes, bool expected) =>
-        Assert.Equal(expected, AlertRules.Affects(Alert(from: fromMinutes, until: untilMinutes), "510", null, Now));
+        Assert.Equal(expected, AlertRules.Affects(Alert(from: fromMinutes, until: untilMinutes), "510", Line(), Now));
 
     [Fact]
     public void Ignores_cleared_alerts_and_other_lines()
@@ -52,8 +63,8 @@ public class AlertRulesTests
         var cleared = Alert();
         cleared.ClearedAt = Now;
 
-        Assert.False(AlertRules.Affects(cleared, "510", null, Now));
-        Assert.False(AlertRules.Affects(Alert(), "51", null, Now));
+        Assert.False(AlertRules.Affects(cleared, "510", Line(), Now));
+        Assert.False(AlertRules.Affects(Alert(), "51", Line(), Now));
     }
 
     [Theory]
@@ -64,13 +75,18 @@ public class AlertRulesTests
     public void Shortens_the_wording(string header, string expected) =>
         Assert.Equal(expected, AlertRules.Summarize(header));
 
-    private static AlertRecord Alert(string effect = "Detour", int? from = null, int? until = null)
+    private static AlertRecord Alert(string effect = "Detour", int? from = null, int? until = null, List<string>? stops = null)
     {
         var record = new AlertRecord { SourceId = "a", FirstSeenAt = Now };
         record.Apply(new TransitAlert(
-            "a", "510 Spadina: Detour southbound via College St.", "", effect, "UnknownCause", ["510"], [], At(from), At(until)));
+            "a", "510 Spadina: Detour southbound via College St.", "", effect, "UnknownCause", ["510"], stops ?? [], At(from), At(until)));
         return record;
     }
+
+    private static CommuteLine Line(string? direction = null, List<string>? stops = null) =>
+        new() { LineId = "ttc-510", Direction = direction, StopIds = stops ?? [] };
+
+    private static List<string> Split(string values) => [.. values.Split(',', StringSplitOptions.RemoveEmptyEntries)];
 
     private static DateTime? At(int? minutes) => minutes is { } value ? Now.AddMinutes(value) : null;
 }

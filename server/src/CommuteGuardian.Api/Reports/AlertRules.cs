@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 
 namespace CommuteGuardian.Api.Reports;
@@ -12,8 +13,10 @@ public static partial class AlertRules
     private static readonly HashSet<string> ProblemEffects =
         ["NoService", "ReducedService", "SignificantDelays", "Detour", "OtherEffect", "UnknownEffect"];
 
-    /// <param name="direction">The commuter's direction, or null for both.</param>
-    public static bool Affects(AlertRecord alert, string routeId, string? direction, DateTime now)
+    // These matter only at the stops they list. Delays spread along the line, so they always count.
+    private static readonly HashSet<string> LocalEffects = ["NoService", "Detour"];
+
+    public static bool Affects(AlertRecord alert, string routeId, CommuteLine line, DateTime now)
     {
         if (alert.ClearedAt is not null
             || !ProblemEffects.Contains(alert.Effect)
@@ -24,8 +27,17 @@ public static partial class AlertRules
             return false;
         }
 
+        // Many alerts don't list stops, and not every commute knows its own.
+        if (LocalEffects.Contains(alert.Effect)
+            && alert.Stops.Count > 0
+            && line.StopIds.Count > 0
+            && !alert.Stops.Intersect(line.StopIds).Any())
+        {
+            return false;
+        }
+
         var affected = GetDirection(alert.Header);
-        return direction is null || affected is null || affected == direction;
+        return line.Direction is null || affected is null || affected == line.Direction;
     }
 
     /// <summary>

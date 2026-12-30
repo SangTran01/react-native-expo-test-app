@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 
-import { explainError, getReport } from "@/api/commutesApi";
+import { explainError } from "@/api/client";
+import { getReport } from "@/api/commutesApi";
 
 import type { CommuteReport } from "./types";
 

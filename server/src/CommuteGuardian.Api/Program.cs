@@ -4,6 +4,7 @@ using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using CommuteGuardian.Api.Reports;
+using CommuteGuardian.Api.Trips;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,15 @@ builder.Services.AddHttpClient<TtcFeedClient>(http =>
     http.Timeout = TimeSpan.FromSeconds(20);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteGuardian/1.0");
 });
+builder.Services.AddHttpClient<TransitousClient>(http =>
+{
+    var transitous = builder.Configuration.GetRequiredSection("Transitous").Get<TransitousOptions>()!;
+    http.BaseAddress = transitous.BaseUrl;
+    http.Timeout = TimeSpan.FromSeconds(12);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd(
+        "CommuteGuardian/1.0" + (transitous.Contact is { Length: > 0 } contact ? $" ({contact})" : ""));
+});
+builder.Services.AddScoped<TripPlanner>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PollStatus>();
 builder.Services.AddScoped<AlertRecorder>();
@@ -39,6 +49,17 @@ builder.Services.AddRateLimiter(options =>
     {
         limiter.PermitLimit = 60;
         limiter.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter(TripEndpoints.PlacesRateLimit, limiter =>
+    {
+        limiter.PermitLimit = 120;
+        limiter.Window = TimeSpan.FromMinutes(1);
+    });
+    // Transitous allows about 720 plans a day, and each search uses two.
+    options.AddFixedWindowLimiter(TripEndpoints.RoutesRateLimit, limiter =>
+    {
+        limiter.PermitLimit = 300;
+        limiter.Window = TimeSpan.FromDays(1);
     });
 });
 // Lets the app's web version call the API. Any site may, because requests are
@@ -95,5 +116,6 @@ app.MapGet("/api/alerts/{id:int}/changes", async (AppDbContext db, int id, Cance
         .ToListAsync(cancellationToken));
 
 app.MapCommuteEndpoints();
+app.MapTripEndpoints();
 
 app.Run();

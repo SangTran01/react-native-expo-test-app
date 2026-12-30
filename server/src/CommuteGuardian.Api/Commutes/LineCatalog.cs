@@ -1,12 +1,13 @@
 namespace CommuteGuardian.Api.Commutes;
 
 /// <param name="Directions">Words the agency uses for each direction, or none if they can't be chosen yet.</param>
-/// <param name="TtcRouteId">The line's route ID in the TTC feed, or null if it isn't a TTC line.</param>
-public sealed record TransitLine(string Id, string Name, string Agency, string[] Directions, string? TtcRouteId = null);
+public sealed record TransitLine(string Id, string Name, string Agency, string[] Directions);
 
-/// <summary>The lines a commute can use.</summary>
+/// <summary>The lines people can choose by hand. Planned trips can use others, such as buses.</summary>
 public static class LineCatalog
 {
+    private const string TtcPrefix = "ttc-";
+
     private static readonly string[] NorthSouth = ["northbound", "southbound"];
     private static readonly string[] EastWest = ["eastbound", "westbound"];
 
@@ -40,8 +41,14 @@ public static class LineCatalog
 
     public static TransitLine? Find(string? id) => id is null ? null : ById.GetValueOrDefault(id);
 
+    public static string GetName(CommuteLine line) => Find(line.LineId)?.Name ?? line.Name ?? line.LineId;
+
+    /// <summary>Returns the line's route ID in the TTC feed, or null if it isn't a TTC line.</summary>
+    public static string? GetTtcRouteId(string id) =>
+        id.StartsWith(TtcPrefix, StringComparison.Ordinal) ? id[TtcPrefix.Length..] : null;
+
     private static TransitLine Ttc(string routeId, string name, string[] directions) =>
-        new($"ttc-{routeId}", name, "TTC", directions, routeId);
+        new(TtcPrefix + routeId, name, "TTC", directions);
 
     private static TransitLine Go(string id, string name) => new($"go-{id}", name, "GO Transit", []);
 }

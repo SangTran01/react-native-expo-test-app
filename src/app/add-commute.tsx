@@ -9,20 +9,25 @@ import {
   View,
 } from "react-native";
 
-import { explainError } from "@/api/commutesApi";
+import { explainError } from "@/api/client";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { DAY_NAMES } from "@/commutes/format";
-import { lineGroups } from "@/commutes/lines";
-import type { Direction, NewCommute, Weekday } from "@/commutes/types";
+import type { NewCommute, Weekday } from "@/commutes/types";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
+import { LinePicker } from "@/components/LinePicker";
 import { TimeRow } from "@/components/TimeRow";
+import { TripPlanner } from "@/components/TripPlanner";
 import { colors } from "@/theme";
+import type { RouteOption } from "@/trips/types";
 
 const WEEKDAYS: Weekday[] = [1, 2, 3, 4, 5, 6, 7];
+const MAX_NAME_LENGTH = 40;
 
 export default function AddCommuteScreen() {
   const { addCommute } = useCommutes();
+  const [byHand, setByHand] = useState(false);
+  const [route, setRoute] = useState<RouteOption | null>(null);
   const [draft, setDraft] = useState<NewCommute>({
     name: "",
     lines: [],
@@ -38,31 +43,30 @@ export default function AddCommuteScreen() {
     setError(null);
   }
 
-  function toggleLine(id: string) {
-    const others = draft.lines.filter((line) => line.id !== id);
-    const wasSelected = others.length < draft.lines.length;
-    update({
-      lines: wasSelected ? others : [...draft.lines, { id, direction: null }],
-    });
+  function chooseRoute(chosen: RouteOption | null) {
+    setRoute(chosen);
+    update({ lines: chosen?.lines ?? [] });
   }
 
-  function setDirection(id: string, direction: Direction | null) {
-    update({
-      lines: draft.lines.map((line) =>
-        line.id === id ? { id, direction } : line,
-      ),
-    });
+  function switchMode() {
+    setByHand(!byHand);
+    chooseRoute(null);
+  }
+
+  function setLeaveFrom(leaveFrom: string) {
+    update({ leaveFrom, leaveUntil: addHalfHour(leaveFrom) });
   }
 
   async function save() {
-    const problem = findProblem(draft);
+    const commute = { ...draft, name: draft.name.trim() || suggestName(draft) };
+    const problem = findProblem(commute);
     if (problem) {
       setError(problem);
       return;
     }
     setSaving(true);
     try {
-      await addCommute({ ...draft, name: draft.name.trim() });
+      await addCommute(commute);
       close();
     } catch (error) {
       setError(`Couldn’t save. ${explainError(error)}`);
@@ -84,89 +88,80 @@ export default function AddCommuteScreen() {
         }}
       />
 
-      <Text style={styles.heading}>Name</Text>
-      <TextInput
-        accessibilityLabel="Name"
-        value={draft.name}
-        onChangeText={(name) => update({ name })}
-        placeholder="To work"
-        placeholderTextColor={colors.mutedText}
-        maxLength={40}
-        returnKeyType="done"
-        style={styles.input}
-      />
+      {byHand ? (
+        <LinePicker
+          lines={draft.lines}
+          onChange={(lines) => update({ lines })}
+        />
+      ) : (
+        <TripPlanner
+          leaveFrom={draft.leaveFrom}
+          onLeaveFromChange={setLeaveFrom}
+          route={route}
+          onRouteChange={chooseRoute}
+        />
+      )}
 
-      {lineGroups.map((group) => (
-        <View key={group.name} style={styles.section}>
-          <Text style={styles.heading}>{group.name}</Text>
+      {(byHand || route) && (
+        <>
+          <Text style={styles.heading}>Days</Text>
           <View style={styles.chips}>
-            {group.lines.map((line) => (
+            {WEEKDAYS.map((day) => (
               <Chip
-                key={line.id}
-                label={line.name}
-                selected={draft.lines.some((item) => item.id === line.id)}
-                onPress={() => toggleLine(line.id)}
+                key={day}
+                label={DAY_NAMES[day - 1]}
+                selected={draft.days.includes(day)}
+                onPress={() => update({ days: toggle(draft.days, day) })}
               />
             ))}
           </View>
-          {group.lines.map(({ id, name, directions }) => {
-            const selected = draft.lines.find((line) => line.id === id);
-            if (!selected || directions.length === 0) return null;
-            return (
-              <View key={id} style={styles.section}>
-                <Text style={styles.heading}>{name} direction</Text>
-                <View style={styles.chips}>
-                  {[...directions, null].map((option) => (
-                    <Chip
-                      key={option}
-                      label={option ? capitalize(option) : "Both"}
-                      selected={selected.direction === option}
-                      onPress={() => setDirection(id, option)}
-                    />
-                  ))}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      ))}
 
-      <Text style={styles.heading}>Days</Text>
-      <View style={styles.chips}>
-        {WEEKDAYS.map((day) => (
-          <Chip
-            key={day}
-            label={DAY_NAMES[day - 1]}
-            selected={draft.days.includes(day)}
-            onPress={() => update({ days: toggle(draft.days, day) })}
+          <Text style={styles.heading}>When you leave</Text>
+          <View style={styles.card}>
+            {byHand && (
+              <TimeRow
+                label="Earliest"
+                value={draft.leaveFrom}
+                onChange={setLeaveFrom}
+              />
+            )}
+            <TimeRow
+              label="Latest"
+              value={draft.leaveUntil}
+              onChange={(leaveUntil) => update({ leaveUntil })}
+            />
+          </View>
+
+          <Text style={styles.heading}>Name</Text>
+          <TextInput
+            accessibilityLabel="Name"
+            value={draft.name}
+            onChangeText={(name) => update({ name })}
+            placeholder={suggestName(draft) || "To work"}
+            placeholderTextColor={colors.mutedText}
+            maxLength={MAX_NAME_LENGTH}
+            returnKeyType="done"
+            style={styles.input}
           />
-        ))}
-      </View>
 
-      <Text style={styles.heading}>When you leave</Text>
-      <View style={styles.card}>
-        <TimeRow
-          label="Earliest"
-          value={draft.leaveFrom}
-          onChange={(leaveFrom) => update({ leaveFrom })}
-        />
-        <TimeRow
-          label="Latest"
-          value={draft.leaveUntil}
-          onChange={(leaveUntil) => update({ leaveUntil })}
-        />
-      </View>
-
-      {error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <Button
+            title={saving ? "Saving…" : "Save commute"}
+            variant="filled"
+            disabled={saving}
+            onPress={save}
+          />
+        </>
       )}
+
       <Button
-        title={saving ? "Saving…" : "Save commute"}
-        variant="filled"
+        title={byHand ? "Plan a trip instead" : "Choose lines myself"}
         disabled={saving}
-        onPress={save}
+        onPress={switchMode}
       />
     </ScrollView>
   );
@@ -182,17 +177,27 @@ function toggle<T>(items: T[], item: T): T[] {
     : [...items, item];
 }
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** Uses the last stop, not the address searched for, because the name is saved. */
+function suggestName({ lines }: NewCommute): string {
+  const stop = lines.at(-1)?.to;
+  return stop ? `To ${stop}`.slice(0, MAX_NAME_LENGTH) : "";
 }
 
-function findProblem(draft: NewCommute): string | null {
-  if (!draft.name.trim()) return "Give this commute a name.";
-  if (draft.lines.length === 0) return "Choose at least one line.";
-  if (draft.days.length === 0) return "Choose at least one day.";
-  if (draft.leaveUntil <= draft.leaveFrom) {
+/** Adds 30 minutes to a time such as "07:45", without passing midnight. */
+function addHalfHour(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  const total = Math.min(hours * 60 + minutes + 30, 23 * 60 + 59);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
+function findProblem(commute: NewCommute): string | null {
+  if (commute.lines.length === 0) return "Choose at least one line.";
+  if (commute.days.length === 0) return "Choose at least one day.";
+  if (commute.leaveUntil <= commute.leaveFrom) {
     return "The latest time must be after the earliest time.";
   }
+  if (!commute.name) return "Give this commute a name.";
   return null;
 }
 
@@ -205,7 +210,6 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 12,
   },
-  section: { gap: 12 },
   heading: {
     marginTop: 8,
     fontSize: 17,

@@ -1,16 +1,11 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Reports;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CommuteGuardian.Tests;
@@ -25,29 +20,9 @@ public sealed class CommuteEndpointsTests : IDisposable
         Converters = { new JsonStringEnumConverter() },
     };
 
-    private readonly SqliteConnection _keepAlive;
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly ApiFactory _factory = new();
 
-    public CommuteEndpointsTests()
-    {
-        // A shared in-memory database lasts only while a connection to it is open.
-        var connectionString = $"Data Source=file:{Guid.NewGuid()}?mode=memory&cache=shared";
-        _keepAlive = new SqliteConnection(connectionString);
-        _keepAlive.Open();
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
-        {
-            host.UseSetting("ConnectionStrings:Database", connectionString);
-            host.ConfigureTestServices(services =>
-                // Tests must not call the real TTC feed.
-                services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService))));
-        });
-    }
-
-    public void Dispose()
-    {
-        _factory.Dispose();
-        _keepAlive.Dispose();
-    }
+    public void Dispose() => _factory.Dispose();
 
     [Theory]
     [InlineData(null)]
@@ -66,7 +41,9 @@ public sealed class CommuteEndpointsTests : IDisposable
 
         var created = await CreateAsync(phone, ToWork);
         Assert.Equal("To work", created.Name);
-        Assert.Equal([new CommuteLineDto("ttc-510", "northbound"), new CommuteLineDto("go-milton")], created.Lines);
+        Assert.Equal(
+            [("ttc-510", "northbound", "510 Spadina"), ("go-milton", null, "Milton GO")],
+            created.Lines.Select(line => (line.Id, line.Direction, line.Name)));
         Assert.Equal([1, 5], created.Days);
         Assert.Equal(("07:45", "08:15", true), (created.LeaveFrom, created.LeaveUntil, created.Enabled));
 
@@ -75,10 +52,27 @@ public sealed class CommuteEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         var saved = Assert.Single(await ListAsync(phone));
         Assert.Equal((created.Id, "Office", false), (saved.Id, saved.Name, saved.Enabled));
-        Assert.Equal([new CommuteLineDto("ttc-2")], saved.Lines);
+        Assert.Equal("ttc-2", Assert.Single(saved.Lines).Id);
 
         Assert.Equal(HttpStatusCode.NoContent, (await phone.DeleteAsync($"/api/commutes/{created.Id}")).StatusCode);
         Assert.Empty(await ListAsync(phone));
+    }
+
+    [Fact]
+    public async Task Saves_the_stops_and_other_lines_of_a_planned_trip()
+    {
+        var phone = CreateClient(Secret('a'));
+        CommuteLineDto bus = new("ttc-929", "northbound", "929 Dufferin Express", "Queen St", "Dufferin Station", ["1", "2"]);
+        CommuteLineDto miWay = new("other-miway-126", null, "MiWay 126", StopIds: []);
+
+        var created = await CreateAsync(phone, ToWork with { Lines = [bus, miWay] });
+
+        Assert.Equivalent(new[] { bus, miWay }, created.Lines, strict: true);
+        Assert.Equivalent(created, Assert.Single(await ListAsync(phone)), strict: true);
+        await RecordAsync(Alert("a", "929", "929 Dufferin Express: Detour.", "Detour"));
+        Assert.Equal(
+            [("929 Dufferin Express", LineStatus.Problem), ("MiWay 126", LineStatus.Unavailable)],
+            (await GetReportAsync(phone, created.Id)).Lines.Select(line => (line.Name, line.Status)));
     }
 
     [Fact]
@@ -113,6 +107,9 @@ public sealed class CommuteEndpointsTests : IDisposable
         { "name", ToWork with { Name = new string('x', 41) } },
         { "lines", ToWork with { Lines = [] } },
         { "lines", ToWork with { Lines = [new("ttc-3")] } },
+        { "lines", ToWork with { Lines = [new("ttc-3000", Name: "Too long")] } },
+        { "lines", ToWork with { Lines = [new("ttc-29", "outbound", "29 Dufferin")] } },
+        { "lines", ToWork with { Lines = [new("ttc-1", StopIds: ["not a stop"])] } },
         { "lines", ToWork with { Lines = [null] } },
         { "lines", ToWork with { Lines = [new("ttc-510", "eastbound")] } },
         { "lines", ToWork with { Lines = [new("ttc-2", "eastbound"), new("ttc-2", "westbound")] } },
@@ -198,16 +195,7 @@ public sealed class CommuteEndpointsTests : IDisposable
     private static async Task<CommuteReport> GetReportAsync(HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<CommuteReport>($"/api/commutes/{id}/report", JsonOptions))!;
 
-    private HttpClient CreateClient(string? secret)
-    {
-        var client = _factory.CreateClient();
-        if (secret is not null)
-        {
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
-        }
-
-        return client;
-    }
+    private HttpClient CreateClient(string? secret) => _factory.CreateDevice(secret);
 
     private static async Task<CommuteResponse> CreateAsync(HttpClient client, CommuteRequest request)
     {

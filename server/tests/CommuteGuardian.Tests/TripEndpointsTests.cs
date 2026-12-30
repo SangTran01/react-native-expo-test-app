@@ -1,0 +1,206 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using CommuteGuardian.Api.Trips;
+
+namespace CommuteGuardian.Tests;
+
+public sealed class TripEndpointsTests : IDisposable
+{
+    private static readonly RouteSearchRequest Trip = new(new(43.65304, -79.39801), new(43.6540, -79.4667), "07:45");
+
+    private readonly ApiFactory _factory = new();
+    private readonly HttpClient _phone;
+
+    public TripEndpointsTests() => _phone = _factory.CreateDevice(new string('a', 43));
+
+    public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task Needs_a_device_secret()
+    {
+        var response = await _factory.CreateDevice(null).PostAsJsonAsync("/api/routes/search", Trip);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Lists_nearby_places_once_each()
+    {
+        const string areas = """[{"name":"Toronto","adminLevel":6,"default":true},{"name":"Annex","adminLevel":10}]""";
+        _factory.Transitous = _ => Json($$"""
+            [
+              {"type":"STOP","name":"Spadina Station","lat":43.667,"lon":-79.404,"areas":{{areas}}},
+              {"type":"STOP","name":"Spadina Station","lat":43.668,"lon":-79.404,"areas":{{areas}}},
+              {"type":"STOP","name":"Spadina Station - Westbound Platform","lat":43.667,"lon":-79.405,"areas":{{areas}}},
+              {"type":"PLACE","name":"Spadina","lat":53.5,"lon":-113.5,"areas":[]}
+            ]
+            """);
+
+        var response = await _phone.PostAsJsonAsync("/api/places/search", new PlaceSearchRequest(" spadina station "));
+
+        Assert.Equal(
+            [new Place("Spadina Station", "Annex, Toronto", 43.667, -79.404)],
+            await response.Content.ReadFromJsonAsync<List<Place>>());
+    }
+
+    [Fact]
+    public async Task Turns_a_trip_into_lines_directions_and_stops()
+    {
+        var option = Assert.Single(await PlanAsync(Itinerary(44, Walk(1), Streetcar510, Walk(6), Line2)));
+
+        Assert.Equal((44, 7), (option.Minutes, option.WalkMinutes));
+        Assert.Equal(
+            [
+                ("ttc-510", "510 Spadina", "northbound", "Spadina Ave at Dundas St West", "Spadina Station"),
+                ("ttc-2", "Line 2", "westbound", "Spadina Station", "High Park Station"),
+            ],
+            option.Lines.Select(line => (line.Id, line.Name, line.Direction, line.From, line.To)));
+        Assert.Equal(["7349", "7350", "14816"], option.Lines[0].StopIds!);
+    }
+
+    [Fact]
+    public async Task Watches_both_directions_when_a_line_turns_back_on_itself()
+    {
+        var line1 = Leg("SUBWAY", "ca-on-TTC_1", "1", "Line 1 (Yonge-University)", "TTC", "Line 1 towards Vaughan",
+            ("King Station - Southbound Platform", "13814"), ("St Patrick Station - Northbound Platform", "13822"));
+
+        Assert.Null(Assert.Single(await PlanAsync(Itinerary(20, line1))).Lines[0].Direction);
+    }
+
+    [Fact]
+    public async Task Names_lines_that_people_cannot_choose_by_hand()
+    {
+        var option = Assert.Single(await PlanAsync(Itinerary(
+            60,
+            Leg("BUS", "ca-on-TTC_929", "929", "Dufferin Express", "TTC", "North - 929 Dufferin Express", ("A", "1"), ("B", "2")),
+            Leg("REGIONAL_RAIL", "ca-on-Metrolinx-gotransit_01270427-GT", "KI", "Kitchener", "GO Transit", "", ("B", "x"), ("C", "y")),
+            Leg("BUS", "ca-on-MiWay_126", "126", "Burnhamthorpe", "MiWay", "126 W", ("C", "x"), ("D", "y")))));
+
+        Assert.Equal(
+            [
+                ("ttc-929", "929 Dufferin Express", "northbound", 2),
+                ("go-kitchener", "Kitchener GO", null, 0),
+                ("other-miway-126", "MiWay 126", null, 0),
+            ],
+            option.Lines.Select(line => (line.Id, line.Name, line.Direction, line.StopIds!.Count)));
+    }
+
+    [Fact]
+    public async Task Prefers_fewer_transfers_and_lists_each_combination_once()
+    {
+        var bus = Leg("BUS", "ca-on-TTC_63", "63", "Ossington", "TTC", "North - 63 Ossington", ("A", "1"), ("B", "2"));
+
+        var options = await PlanAsync(
+            Itinerary(41, Streetcar510, bus, Line2),
+            Itinerary(47, Streetcar510, Line2),
+            Itinerary(44, Streetcar510, Line2),
+            Itinerary(30, Walk(30)));
+
+        Assert.Equal([(44, 2), (41, 3)], options.Select(option => (option.Minutes, option.Lines.Count)));
+    }
+
+    [Fact]
+    public async Task Plans_for_a_wednesday_and_rounds_the_location()
+    {
+        var urls = new List<string>();
+        _factory.Transitous = request =>
+        {
+            lock (urls)
+            {
+                urls.Add(request.RequestUri!.ToString());
+            }
+
+            return Json("""{"itineraries":[]}""");
+        };
+
+        await _phone.PostAsJsonAsync("/api/routes/search", Trip);
+
+        Assert.Equal(2, urls.Count);
+        Assert.All(urls, url => Assert.Contains("fromPlace=43.653,-79.398&", url));
+        var time = DateTimeOffset.Parse(urls[0].Split("&time=")[1].Split('&')[0]);
+        var local = TimeZoneInfo.ConvertTime(time, TimeZoneInfo.FindSystemTimeZoneById("America/Toronto"));
+        Assert.Equal((DayOfWeek.Wednesday, new TimeSpan(7, 45, 0)), (local.DayOfWeek, local.TimeOfDay));
+        Assert.InRange(time, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(8));
+    }
+
+    [Fact]
+    public async Task Does_not_plan_trips_elsewhere()
+    {
+        // The default handler fails the test if Transitous is called.
+        var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip with { To = new(45.5, -73.6) });
+
+        Assert.Empty((await response.Content.ReadFromJsonAsync<List<RouteOption>>())!);
+    }
+
+    [Fact]
+    public async Task Says_when_the_planner_is_unavailable()
+    {
+        _factory.Transitous = _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await _phone.PostAsJsonAsync("/api/routes/search", Trip)).StatusCode);
+
+        _factory.Transitous = _ => Json("<html>");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await _phone.PostAsJsonAsync("/api/routes/search", Trip)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejects_incomplete_searches()
+    {
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await _phone.PostAsJsonAsync("/api/places/search", new PlaceSearchRequest(" a "))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await _phone.PostAsJsonAsync("/api/routes/search", Trip with { From = null })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await _phone.PostAsJsonAsync("/api/routes/search", Trip with { LeaveAt = "soon" })).StatusCode);
+    }
+
+    // Copied from a real Transitous response, without the fields the server ignores.
+    private static object Streetcar510 => Leg(
+        "TRAM", "ca-on-TTC_510", "510", "Spadina", "TTC", "North - 510 Spadina towards Spadina Station",
+        ("Spadina Ave at Dundas St West North Side", "ca-on-TTC_7349"),
+        ("Spadina Ave at Nassau St", "ca-on-TTC_7350"),
+        ("Spadina Station", "ca-on-TTC_14816"));
+
+    private static object Line2 => Leg(
+        "SUBWAY", "ca-on-TTC_2", "2", "Line 2 (Bloor - Danforth)", "TTC", "Line 2 (Bloor-Danforth) towards Kipling Station",
+        ("Spadina Station - Westbound Platform", "ca-on-TTC_13854"),
+        ("High Park Station - Westbound Platform", "ca-on-TTC_13774"));
+
+    private static object Walk(int minutes) =>
+        new { mode = "WALK", duration = minutes * 60, from = new { name = "START" }, to = new { name = "END" } };
+
+    private static object Leg(
+        string mode, string routeId, string shortName, string longName, string agency, string headsign, params (string Name, string Id)[] stops)
+    {
+        var places = stops.Select(stop => new { name = stop.Name, stopId = stop.Id }).ToList();
+        return new
+        {
+            mode,
+            duration = 600,
+            from = places[0],
+            to = places[^1],
+            intermediateStops = places[1..^1],
+            headsign,
+            routeId,
+            routeShortName = shortName,
+            routeLongName = longName,
+            agencyName = agency,
+        };
+    }
+
+    private static object Itinerary(int minutes, params object[] legs) => new { duration = minutes * 60, legs };
+
+    private async Task<List<RouteOption>> PlanAsync(params object[] itineraries)
+    {
+        _factory.Transitous = _ => new HttpResponseMessage { Content = JsonContent.Create(new { itineraries }) };
+        var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<List<RouteOption>>())!;
+    }
+
+    private static HttpResponseMessage Json(string body) =>
+        new() { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+}

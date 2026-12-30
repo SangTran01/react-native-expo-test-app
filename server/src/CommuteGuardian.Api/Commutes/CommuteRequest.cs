@@ -1,13 +1,22 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace CommuteGuardian.Api.Commutes;
 
 /// <param name="Direction">Such as "northbound", or null for both directions.</param>
-public sealed record CommuteLineDto(string? Id, string? Direction = null);
+/// <param name="Name">Always set in responses. In requests, needed only for lines that aren't in /api/lines.</param>
+/// <param name="StopIds">TTC stops the commute passes, or empty to watch the whole line.</param>
+public sealed record CommuteLineDto(
+    string? Id,
+    string? Direction = null,
+    string? Name = null,
+    string? From = null,
+    string? To = null,
+    List<string>? StopIds = null);
 
 /// <summary>What the app sends to create or replace a commute. Times look like "07:45".</summary>
-public sealed record CommuteRequest(
+public sealed partial record CommuteRequest(
     string? Name,
     List<CommuteLineDto?>? Lines,
     List<int>? Days,
@@ -15,7 +24,14 @@ public sealed record CommuteRequest(
     string? LeaveUntil,
     bool Enabled = true)
 {
+    public const int MaxLineNameLength = 60;
+    public const int MaxStopNameLength = 100;
+
     private const int MaxNameLength = 40;
+    private const int MaxLines = 8;
+    private const int MaxStops = 200;
+
+    private static readonly string[] AnyDirection = ["northbound", "southbound", "eastbound", "westbound"];
 
     /// <summary>Checks and tidies the request. Exactly one of the outputs is set.</summary>
     public bool TryGetDetails(
@@ -33,7 +49,7 @@ public sealed record CommuteRequest(
 
         if (!TryGetLines(out var lines))
         {
-            problems["lines"] = ["Choose at least one line from /api/lines, each once, with one of its directions or none."];
+            problems["lines"] = ["Choose at least one line, each once, with one of its directions or none."];
         }
 
         if (days.Count == 0 || days.Any(day => day is < 1 or > 7))
@@ -66,19 +82,43 @@ public sealed record CommuteRequest(
         lines = [];
         foreach (var item in Lines ?? [])
         {
-            var line = LineCatalog.Find(item?.Id);
-            if (line is null
-                || lines.Any(other => other.LineId == line.Id)
-                || (item!.Direction is not null && !line.Directions.Contains(item.Direction)))
+            if (item is null || !IsValid(item) || lines.Any(other => other.LineId == item.Id))
             {
                 return false;
             }
 
-            lines.Add(new CommuteLine { LineId = line.Id, Direction = item.Direction });
+            lines.Add(new CommuteLine
+            {
+                LineId = item.Id!,
+                Name = LineCatalog.Find(item.Id) is null ? item.Name : null,
+                Direction = item.Direction,
+                From = item.From,
+                To = item.To,
+                StopIds = item.StopIds ?? [],
+            });
         }
 
-        return lines.Count > 0;
+        return lines.Count is > 0 and <= MaxLines;
     }
+
+    private static bool IsValid(CommuteLineDto item)
+    {
+        var line = LineCatalog.Find(item.Id);
+        var isKnown = line is not null
+            || (OtherLineId().IsMatch(item.Id ?? "") && item.Name is { Length: > 0 and <= MaxLineNameLength });
+        return isKnown
+            && (item.Direction is null || (line?.Directions ?? AnyDirection).Contains(item.Direction))
+            && item.From is not { Length: > MaxStopNameLength }
+            && item.To is not { Length: > MaxStopNameLength }
+            && (item.StopIds is null || (item.StopIds.Count <= MaxStops && item.StopIds.All(id => StopId().IsMatch(id ?? ""))));
+    }
+
+    // TTC buses, and lines from other agencies that have no live data yet.
+    [GeneratedRegex(@"\A(?:ttc-[0-9]{1,3}|other-[a-z0-9-]{1,60})\z")]
+    private static partial Regex OtherLineId();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,20}\z")]
+    private static partial Regex StopId();
 
     private static bool TryParseTime(string? value, out TimeOnly time) =>
         TimeOnly.TryParseExact(value, CommuteResponse.TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
@@ -96,7 +136,10 @@ public sealed record CommuteResponse(
     public static CommuteResponse From(Commute commute) => new(
         commute.Id,
         commute.Name,
-        commute.Lines.Select(line => new CommuteLineDto(line.LineId, line.Direction)).ToList(),
+        commute.Lines
+            .Select(line => new CommuteLineDto(
+                line.LineId, line.Direction, LineCatalog.GetName(line), line.From, line.To, line.StopIds))
+            .ToList(),
         commute.Days,
         commute.LeaveFrom.ToString(TimeFormat, CultureInfo.InvariantCulture),
         commute.LeaveUntil.ToString(TimeFormat, CultureInfo.InvariantCulture),

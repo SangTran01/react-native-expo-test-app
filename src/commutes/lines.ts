@@ -4,22 +4,20 @@ export type Line = {
   id: string;
   name: string;
   directions: Direction[];
-  /** False until the server has live data for this line. */
-  hasLiveData: boolean;
 };
 
 const northSouth: Direction[] = ["northbound", "southbound"];
 const eastWest: Direction[] = ["eastbound", "westbound"];
 
 function ttc(route: string, name: string, directions: Direction[]): Line {
-  return { id: `ttc-${route}`, name, directions, hasLiveData: true };
+  return { id: `ttc-${route}`, name, directions };
 }
 
 function go(id: string, name: string): Line {
-  return { id: `go-${id}`, name, directions: [], hasLiveData: false };
+  return { id: `go-${id}`, name, directions: [] };
 }
 
-/** Must match LineCatalog.cs on the server. */
+/** The lines people can choose by hand. Must match LineCatalog.cs on the server. */
 export const lineGroups: { name: string; lines: Line[] }[] = [
   {
     name: "TTC subway and LRT",
@@ -60,16 +58,15 @@ export const lineGroups: { name: string; lines: Line[] }[] = [
   },
 ];
 
-const linesById = new Map(
-  lineGroups.flatMap((group) => group.lines.map((line) => [line.id, line])),
-);
-
-export function getLine(id: string): Line | undefined {
-  return linesById.get(id);
+/** Whether the server can check this line. Only the TTC is supported so far. */
+export function hasLiveData({ id }: Pick<CommuteLine, "id">): boolean {
+  return id.startsWith("ttc-");
 }
 
 /** Formats a line as "510 Spadina northbound", or "Line 2" for both directions. */
-export function formatLine({ id, direction }: CommuteLine): string {
-  const name = getLine(id)?.name ?? id;
+export function formatLine({
+  name,
+  direction,
+}: Pick<CommuteLine, "name" | "direction">): string {
   return direction ? `${name} ${direction}` : name;
 }
