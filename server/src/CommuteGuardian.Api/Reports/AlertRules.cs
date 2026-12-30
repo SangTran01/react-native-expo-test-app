@@ -40,6 +40,9 @@ public static partial class AlertRules
         return line.Direction is null || affected is null || affected == line.Direction;
     }
 
+    /// <summary>Ranks problems, so that people can be told when one gets worse.</summary>
+    public static int GetSeverity(AlertRecord alert) => alert.Effect == "NoService" ? 2 : 1;
+
     /// <summary>
     /// Reads the direction from the wording, because the feed has no field for it.
     /// Returns null when both directions are affected.

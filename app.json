@@ -1,14 +1,18 @@
 {
   "expo": {
-    "name": "MyApp",
-    "slug": "MyApp",
-    "scheme": "myapp",
+    "name": "Commute Alerts",
+    "slug": "commute-alerts",
+    "scheme": "commutealerts",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.sangtran01.commutealerts",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -26,7 +30,12 @@
       "expo-router",
       "expo-status-bar",
       "expo-font",
-      ["expo-secure-store", { "faceIDPermission": false }],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       [
         "expo-location",
         {
@@ -36,10 +45,16 @@
           "motionUsagePermission": false,
           "locationFullAccuracyPermission": false
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "591c34a4-004c-4eeb-9608-684303704cf0"
+      }
     }
   }
 }

@@ -1,3 +1,4 @@
+using CommuteGuardian.Api.Notifications;
 using Microsoft.Extensions.Options;
 
 namespace CommuteGuardian.Api.Alerts;
@@ -22,12 +23,16 @@ public sealed class AlertPollingService(
         using var timer = new PeriodicTimer(options.Value.PollInterval, clock);
         do
         {
-            await PollAsync(stoppingToken);
+            // Notifications rely on current alerts, so skip them after a failed read.
+            if (await PollAsync(stoppingToken))
+            {
+                await NotifyAsync(stoppingToken);
+            }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task PollAsync(CancellationToken stoppingToken)
+    private async Task<bool> PollAsync(CancellationToken stoppingToken)
     {
         try
         {
@@ -47,12 +52,27 @@ public sealed class AlertPollingService(
             logger.LogInformation(
                 "Read {Count} TTC alerts: {Opened} opened, {Updated} updated, {Cleared} cleared",
                 alerts.Count, result.Opened, result.Updated, result.Cleared);
+            return true;
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
             // Keep polling: one bad read must not stop the service.
             status.LastFailureAt = clock.GetUtcNow().UtcDateTime;
             logger.LogError(exception, "Could not record TTC alerts; trying again at the next interval");
+            return false;
+        }
+    }
+
+    private async Task NotifyAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(stoppingToken);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Could not send every notification; trying again at the next interval");
         }
     }
 }

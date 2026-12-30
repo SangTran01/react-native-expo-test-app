@@ -1,4 +1,5 @@
 using CommuteGuardian.Api.Commutes;
+using CommuteGuardian.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -12,6 +13,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<Commute> Commutes => Set<Commute>();
 
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+
+    public DbSet<SentNotification> SentNotifications => Set<SentNotification>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // An alert can return after clearing, but only one record per source ID can be open.
@@ -21,6 +26,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .HasFilter("\"ClearedAt\" IS NULL");
         modelBuilder.Entity<Commute>().HasIndex(commute => commute.DeviceHash);
         modelBuilder.Entity<Commute>().OwnsMany(commute => commute.Lines, lines => lines.ToJson());
+        modelBuilder.Entity<PushDevice>(devices =>
+        {
+            devices.HasKey(device => device.DeviceHash);
+            devices.HasIndex(device => device.PushToken).IsUnique();
+        });
+        modelBuilder.Entity<SentNotification>(notifications =>
+        {
+            notifications.HasOne<Commute>().WithMany().HasForeignKey(notification => notification.CommuteId);
+            notifications.HasIndex(notification => new { notification.CommuteId, notification.TravelDate });
+            notifications.OwnsMany(notification => notification.Problems, problems => problems.ToJson());
+        });
         modelBuilder.Entity<AlertChange>().Property(change => change.Kind).HasConversion<string>();
     }
 

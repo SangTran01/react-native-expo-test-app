@@ -1,11 +1,13 @@
 using System.Net.Http.Headers;
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Notifications;
 using CommuteGuardian.Api.Trips;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CommuteGuardian.Tests;
 
@@ -18,6 +20,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// <summary>Answers requests to Transitous.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage> Transitous { get; set; } =
         _ => throw new InvalidOperationException("This test doesn't expect a trip search.");
+
+    /// <summary>Answers requests to Expo.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> Expo { get; set; } =
+        _ => throw new InvalidOperationException("This test doesn't expect a notification.");
+
+    /// <summary>Set before the first request to run at another time.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public HttpClient CreateDevice(string? secret)
     {
@@ -39,6 +48,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService)));
             services.AddHttpClient<TransitousClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Transitous(request)));
+            services.AddHttpClient<ExpoPushClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Expo(request)));
+            services.Replace(ServiceDescriptor.Singleton(Clock));
         });
     }
 

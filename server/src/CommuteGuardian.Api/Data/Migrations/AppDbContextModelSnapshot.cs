@@ -147,6 +147,62 @@ namespace CommuteGuardian.Api.Data.Migrations
                     b.ToTable("Alerts");
                 });
 
+            modelBuilder.Entity("CommuteGuardian.Api.Notifications.PushDevice", b =>
+                {
+                    b.Property<string>("DeviceHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PushToken")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("DeviceHash");
+
+                    b.HasIndex("PushToken")
+                        .IsUnique();
+
+                    b.ToTable("PushDevices");
+                });
+
+            modelBuilder.Entity("CommuteGuardian.Api.Notifications.SentNotification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CommuteId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReceiptCheckedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TicketId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("TravelDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommuteId", "TravelDate");
+
+                    b.ToTable("SentNotifications");
+                });
+
             modelBuilder.Entity("CommuteGuardian.Api.Commutes.Commute", b =>
                 {
                     b.OwnsMany("CommuteGuardian.Api.Commutes.CommuteLine", "Lines", b1 =>
@@ -192,6 +248,46 @@ namespace CommuteGuardian.Api.Data.Migrations
                         .HasForeignKey("AlertRecordId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CommuteGuardian.Api.Notifications.SentNotification", b =>
+                {
+                    b.HasOne("CommuteGuardian.Api.Commutes.Commute", null)
+                        .WithMany()
+                        .HasForeignKey("CommuteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("CommuteGuardian.Api.Notifications.NotifiedProblem", "Problems", b1 =>
+                        {
+                            b1.Property<int>("SentNotificationId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAddOrUpdate();
+
+                            b1.Property<int>("AlertId");
+
+                            b1.Property<string>("LineId")
+                                .IsRequired();
+
+                            b1.Property<int>("Severity");
+
+                            b1.Property<string>("Summary")
+                                .IsRequired();
+
+                            b1.HasKey("SentNotificationId", "__synthesizedOrdinal");
+
+                            b1.ToTable("SentNotifications");
+
+                            b1
+                                .ToJson("Problems")
+                                .HasColumnType("TEXT");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SentNotificationId");
+                        });
+
+                    b.Navigation("Problems");
                 });
 
             modelBuilder.Entity("CommuteGuardian.Api.Data.AlertRecord", b =>

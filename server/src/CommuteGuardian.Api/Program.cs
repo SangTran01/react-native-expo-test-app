@@ -1,8 +1,10 @@
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
+using CommuteGuardian.Api.Notifications;
 using CommuteGuardian.Api.Reports;
 using CommuteGuardian.Api.Trips;
 using Microsoft.AspNetCore.Authentication;
@@ -22,7 +24,7 @@ builder.Services.AddOptions<TtcFeedOptions>()
 builder.Services.AddHttpClient<TtcFeedClient>(http =>
 {
     http.Timeout = TimeSpan.FromSeconds(20);
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteGuardian/1.0");
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteAlerts/1.0");
 });
 builder.Services.AddHttpClient<TransitousClient>(http =>
 {
@@ -30,9 +32,20 @@ builder.Services.AddHttpClient<TransitousClient>(http =>
     http.BaseAddress = transitous.BaseUrl;
     http.Timeout = TimeSpan.FromSeconds(12);
     http.DefaultRequestHeaders.UserAgent.ParseAdd(
-        "CommuteGuardian/1.0" + (transitous.Contact is { Length: > 0 } contact ? $" ({contact})" : ""));
+        "CommuteAlerts/1.0" + (transitous.Contact is { Length: > 0 } contact ? $" ({contact})" : ""));
 });
 builder.Services.AddScoped<TripPlanner>();
+builder.Services.AddHttpClient<ExpoPushClient>(http =>
+{
+    var expo = builder.Configuration.GetRequiredSection("ExpoPush").Get<ExpoPushOptions>()!;
+    http.BaseAddress = expo.BaseUrl;
+    http.Timeout = TimeSpan.FromSeconds(12);
+    if (expo.AccessToken is { Length: > 0 } token)
+    {
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    }
+});
+builder.Services.AddScoped<CommuteNotifier>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PollStatus>();
 builder.Services.AddScoped<AlertRecorder>();
@@ -53,6 +66,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter(TripEndpoints.PlacesRateLimit, limiter =>
     {
         limiter.PermitLimit = 120;
+        limiter.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter(PushTokenEndpoints.RateLimit, limiter =>
+    {
+        limiter.PermitLimit = 60;
         limiter.Window = TimeSpan.FromMinutes(1);
     });
     // Transitous allows about 720 plans a day, and each search uses two.
@@ -117,5 +135,6 @@ app.MapGet("/api/alerts/{id:int}/changes", async (AppDbContext db, int id, Cance
 
 app.MapCommuteEndpoints();
 app.MapTripEndpoints();
+app.MapPushTokenEndpoints();
 
 app.Run();

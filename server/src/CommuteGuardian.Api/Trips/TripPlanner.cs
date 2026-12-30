@@ -19,8 +19,6 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
     private const string LocalModes = "SUBWAY,TRAM,BUS";
     private const string TtcPrefix = "ca-on-TTC_";
 
-    private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
-
     private static readonly Dictionary<string, string> GoTrains = new()
     {
         ["LW"] = "go-lakeshore-west",
@@ -154,10 +152,10 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
     // A normal working day, because most holidays fall on or near a weekend.
     private DateTimeOffset NextWednesday(TimeOnly time)
     {
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Toronto).Date);
+        var today = DateOnly.FromDateTime(clock.GetTorontoNow());
         var daysAhead = ((int)DayOfWeek.Wednesday - (int)today.DayOfWeek + 6) % 7 + 1;
         var local = today.AddDays(daysAhead).ToDateTime(time);
-        return new DateTimeOffset(local, Toronto.GetUtcOffset(local));
+        return new DateTimeOffset(local, TorontoTime.Zone.GetUtcOffset(local));
     }
 
     private static int ToMinutes(int seconds) => (int)Math.Round(seconds / 60.0);
