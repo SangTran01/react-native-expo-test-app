@@ -9,8 +9,8 @@ type Props = {
   icon: IconName;
   title: string;
   message: string;
-  action: string;
-  onPress: () => void;
+  action?: string;
+  onPress?: () => void;
 };
 
 /** Says what will appear here, and how to get started. */
@@ -20,9 +20,11 @@ export function EmptyState({ icon, title, message, action, onPress }: Props) {
       <IconCircle name={icon} size={30} diameter={72} />
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.message}>{message}</Text>
-      <View style={styles.action}>
-        <Button title={action} variant="filled" onPress={onPress} />
-      </View>
+      {action && onPress && (
+        <View style={styles.action}>
+          <Button title={action} variant="filled" onPress={onPress} />
+        </View>
+      )}
     </View>
   );
 }

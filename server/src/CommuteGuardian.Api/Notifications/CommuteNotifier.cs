@@ -58,8 +58,11 @@ public sealed class CommuteNotifier(
         {
             var date = travelDate!.Value;
             var problems = FindProblems(commute, alerts, now);
+            // Leaving at another time is a new trip, so what was sent about the old one doesn't count.
             var sent = await db.SentNotifications.AsNoTracking()
-                .Where(notification => notification.CommuteId == commute.Id && notification.TravelDate == date)
+                .Where(notification => notification.CommuteId == commute.Id
+                    && notification.TravelDate == date
+                    && (notification.LeaveFrom == null || notification.LeaveFrom == commute.LeaveFrom))
                 .ToListAsync(cancellationToken);
 
             if (!sent.Any(notification => notification.IsReminder)
@@ -120,6 +123,7 @@ public sealed class CommuteNotifier(
         Commute commute, PushDevice device, DateOnly date, List<NotifiedProblem> problems, NotificationText text,
         bool isReminder, DateTime localNow, CancellationToken cancellationToken)
     {
+        var sentAt = clock.GetUtcNow().UtcDateTime;
         var secondsLeft = (int)(date.ToDateTime(commute.LeaveUntil) - localNow).TotalSeconds;
         var message = new PushMessage(
             device.PushToken,
@@ -128,7 +132,8 @@ public sealed class CommuteNotifier(
             text.Subtitle,
             Ttl: Math.Max(secondsLeft, 60),
             CollapseId: $"{commute.Id:N}-{date:yyyyMMdd}",
-            Data: new { commuteId = commute.Id });
+            // Lets the app open this notification in its history.
+            Data: new { sentAt, hasProblems = problems.Count > 0 });
 
         PushResult ticket;
         try
@@ -154,7 +159,8 @@ public sealed class CommuteNotifier(
         {
             CommuteId = commute.Id,
             TravelDate = date,
-            SentAt = clock.GetUtcNow().UtcDateTime,
+            LeaveFrom = commute.LeaveFrom,
+            SentAt = sentAt,
             IsReminder = isReminder,
             Title = text.Title,
             Body = text.Body,

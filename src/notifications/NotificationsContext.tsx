@@ -47,8 +47,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     };
   }, [attempt]);
 
-  // Notifications are about the next commute, which is on Today.
-  useEffect(() => device.onTap(() => router.navigate("/")), []);
+  useEffect(() => device.onTap(openAlert), []);
 
   function reload() {
     setLoadError(null);
@@ -78,6 +77,15 @@ export function useNotifications(): NotificationsContextValue {
   const value = use(NotificationsContext);
   if (!value) throw new Error("useNotifications needs a NotificationsProvider");
   return value;
+}
+
+/** Shows the details of a problem, or the next commute for a plain reminder. */
+function openAlert({ sentAt, hasProblems }: device.TapData) {
+  if (hasProblems && typeof sentAt === "string") {
+    router.navigate({ pathname: "/alerts", params: { sentAt } });
+  } else {
+    router.navigate("/");
+  }
 }
 
 /** Returns whether notifications are on, and sends the current token because it can change. */

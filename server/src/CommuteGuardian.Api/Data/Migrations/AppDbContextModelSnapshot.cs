@@ -186,6 +186,9 @@ namespace CommuteGuardian.Api.Data.Migrations
                     b.Property<bool>("IsReminder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<TimeOnly?>("LeaveFrom")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("ReceiptCheckedAt")
                         .HasColumnType("TEXT");
 

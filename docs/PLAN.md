@@ -22,7 +22,7 @@ TTC, GO, weather  →  .NET server  →  Expo push service  →  phone
 | Today | The answer for the next commute, then the status of each line and the weather |
 | Commutes | Saved commutes, each with an on/off switch and a way to edit it |
 | Add or edit commute | Start, destination, when to arrive or leave, and a suggested route (or lines chosen by hand), then days, a reminder and a name |
-| Alerts | What was sent and why |
+| Alerts | What was sent in the last 30 days, why, and how each problem turned out |
 
 Every screen needs loading, empty, error and offline states.
 
@@ -63,7 +63,7 @@ The app never invents how long a delay will last. If there is a problem, the rem
 - [x] **1. Record TTC alerts.** Log when each alert opens, changes and clears.
 - [x] **2. Check the recordings.** Subway and streetcar delays appear. An alert's direction is only in its wording, and fewer than half name one.
 - [x] **3. Commutes API.** Saves commutes for a device and reports the current state of each line.
-- [ ] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Still to do: keep the last results for offline use, and add Alerts.
+- [ ] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Alerts lists what was sent. Still to do: keep the last results for offline use.
 - [ ] **5. Weather, then GO** once the key arrives.
 - [x] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Checked on an iPhone with a real closure.
 - [ ] **6a. Smart leave time.** Plans a trip by when to arrive, and reminds people when to leave. Still to do: check the live times at rush hour.

@@ -7,4 +7,6 @@ public static class TorontoTime
 
     public static DateTime GetTorontoNow(this TimeProvider clock) =>
         TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Zone).DateTime;
+
+    public static DateTime FromUtc(DateTime time) => TimeZoneInfo.ConvertTimeFromUtc(time, Zone);
 }

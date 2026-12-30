@@ -13,6 +13,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf="tram.fill" md="tram" />
         <NativeTabs.Trigger.Label>Commutes</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="alerts">
+        <NativeTabs.Trigger.Icon sf="bell.fill" md="notifications" />
+        <NativeTabs.Trigger.Label>Alerts</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }

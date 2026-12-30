@@ -97,8 +97,9 @@ export function CommuteCard({ commute }: { commute: Commute }) {
             disabled={saving}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
             onPress={() =>
-              confirmDelete(`Delete “${commute.name}”?`, () =>
-                save(() => deleteCommute(commute.id)),
+              confirmDelete(
+                `Delete “${commute.name}” and its past alerts?`,
+                () => save(() => deleteCommute(commute.id)),
               )
             }
             style={({ pressed }) => pressed && styles.off}

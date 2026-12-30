@@ -56,12 +56,13 @@ Searches are passed to [Transitous](https://transitous.org/api/) and never store
 
 | Request | Does |
 |---|---|
+| `GET /api/notifications` | Lists what this device was sent in the last 30 days, with what the TTC said about each problem and when it cleared |
 | `GET /api/push-token` | Tells the device whether they are on |
 | `PUT /api/push-token` | Turns notifications on. Send `{ "token": "ExponentPushToken[...]" }` |
 | `DELETE /api/push-token` | Turns them off |
 | `POST /api/push-token/test` | Sends a test notification |
 
-After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems. Changing `leaveFrom` makes it a new trip, so that day's reminder and warnings can be sent again. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
+After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
 
 ### Database
 

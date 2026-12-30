@@ -80,7 +80,7 @@ public static class CommuteEndpoints
     }
 
     private static async Task<IResult> ReplaceAsync(
-        Guid id, CommuteRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+        Guid id, CommuteRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken cancellationToken)
     {
         if (!request.TryGetDetails(out var details, out var errors))
         {
@@ -95,7 +95,6 @@ public static class CommuteEndpoints
             return Results.NotFound();
         }
 
-        var isMoved = commute.LeaveFrom != details.LeaveFrom;
         commute.Name = details.Name;
         commute.Lines = details.Lines;
         commute.Days = details.Days;
@@ -105,16 +104,6 @@ public static class CommuteEndpoints
         commute.RemindMinutes = details.RemindMinutes;
         commute.Enabled = details.Enabled;
         await db.SaveChangesAsync(cancellationToken);
-
-        if (isMoved)
-        {
-            // Leaving at another time is a new trip, so what was sent about the old one no longer counts.
-            var today = DateOnly.FromDateTime(clock.GetTorontoNow());
-            await db.SentNotifications
-                .Where(notification => notification.CommuteId == id && notification.TravelDate >= today)
-                .ExecuteDeleteAsync(cancellationToken);
-        }
-
         return Results.Ok(CommuteResponse.From(commute));
     }
 

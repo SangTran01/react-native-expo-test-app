@@ -378,11 +378,4 @@ public sealed class NotificationTests : IDisposable
     private static HttpResponseMessage Ticket(string ticket) => Json($$"""{"data":{{ticket}}}""");
 
     private static HttpResponseMessage Json(string body) => new() { Content = new StringContent(body, null, "application/json") };
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; }
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 }

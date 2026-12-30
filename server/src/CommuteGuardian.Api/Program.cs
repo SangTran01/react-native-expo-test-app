@@ -143,5 +143,6 @@ app.MapGet("/api/alerts/{id:int}/changes", async (AppDbContext db, int id, Cance
 app.MapCommuteEndpoints();
 app.MapTripEndpoints();
 app.MapPushTokenEndpoints();
+app.MapNotificationEndpoints();
 
 app.Run();

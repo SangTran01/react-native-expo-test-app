@@ -10,6 +10,9 @@ public sealed class SentNotification
     /// <summary>The day of the commute, in Toronto.</summary>
     public required DateOnly TravelDate { get; init; }
 
+    /// <summary>When the commute was due to start. Null for notifications sent before this was recorded.</summary>
+    public required TimeOnly? LeaveFrom { get; init; }
+
     public required DateTime SentAt { get; init; }
 
     /// <summary>Whether it said when to leave. Each trip gets one of these at most.</summary>

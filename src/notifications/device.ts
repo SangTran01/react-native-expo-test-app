@@ -3,6 +3,9 @@ import * as Notifications from "expo-notifications";
 
 export const isSupported = true;
 
+/** What the server attaches to a notification. */
+export type TapData = { sentAt?: unknown; hasProblems?: unknown };
+
 // Without this, notifications that arrive while the app is open are not shown.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -31,9 +34,20 @@ export async function getPushToken(): Promise<string> {
   return data;
 }
 
-/** Calls the listener when a notification is tapped, until the returned function is called. */
-export function onTap(listener: () => void): () => void {
+/**
+ * Calls the listener with the notification's data when one is tapped, including
+ * the one that opened the app, until the returned function is called.
+ */
+export function onTap(listener: (data: TapData) => void): () => void {
+  function handle({ notification }: Notifications.NotificationResponse) {
+    // Otherwise the same tap would be handled again.
+    Notifications.clearLastNotificationResponse();
+    listener(notification.request.content.data ?? {});
+  }
+
+  const opened = Notifications.getLastNotificationResponse();
+  if (opened) handle(opened);
   const subscription =
-    Notifications.addNotificationResponseReceivedListener(listener);
+    Notifications.addNotificationResponseReceivedListener(handle);
   return () => subscription.remove();
 }
