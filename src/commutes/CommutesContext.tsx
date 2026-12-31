@@ -12,8 +12,8 @@ import { explainError } from "@/api/client";
 import * as api from "@/api/commutesApi";
 import { readCache, writeCache } from "@/cache/cache";
 
-import { findNextCommute, type NextCommute } from "./nextCommute";
 import type { Commute, NewCommute } from "./types";
+import { findUpcoming, type UpcomingCommute } from "./upcoming";
 
 type CommutesContextValue = {
   /** Whether there are commutes to show, which may be a copy from last time. */
@@ -24,8 +24,8 @@ type CommutesContextValue = {
   commutes: Commute[];
   /** The current time, to the minute. */
   now: Date;
-  /** Null when no commute is being watched. */
-  next: NextCommute | null;
+  /** The commutes being watched, soonest first. */
+  upcoming: UpcomingCommute[];
   // These save to the server and reject if that fails.
   addCommute: (commute: NewCommute) => Promise<void>;
   updateCommute: (commute: Commute) => Promise<void>;
@@ -142,7 +142,7 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         reload,
         commutes,
         now,
-        next: findNextCommute(commutes, now),
+        upcoming: findUpcoming(commutes, now),
         addCommute,
         updateCommute,
         setEnabled,
@@ -170,7 +170,7 @@ function keepUnchanged(current: Commute[], loaded: Commute[]): Commute[] {
   });
 }
 
-/** Keeps the next commute right while the app stays open. */
+/** Keeps the upcoming commutes right while the app stays open. */
 function useCurrentMinute(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {

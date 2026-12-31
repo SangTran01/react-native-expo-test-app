@@ -20,8 +20,11 @@ const MAX_LAST_AGE_MS = 60 * 60_000;
 
 type Loaded = Cached<{ commute: Commute; report: CommuteReport }>;
 
-/** Loads a commute's report and keeps it current while the app is open. */
-export function useReport(commute: Commute, now: Date) {
+/**
+ * Loads a commute's report and keeps it current while the app is open.
+ * There is room for one saved copy, so only the report on Today should be saved.
+ */
+export function useReport(commute: Commute, now: Date, isSaved: boolean) {
   const [loaded, setLoaded] = useState(() =>
     readCache<Loaded["data"]>("report"),
   );
@@ -43,7 +46,7 @@ export function useReport(commute: Commute, now: Date) {
         const latest = { data: { commute, report }, loadedAt: Date.now() };
         setLoaded(latest);
         setError(null);
-        writeCache("report", latest);
+        if (isSaved) writeCache("report", latest);
       } catch (error) {
         nextLoadAt = 0;
         if (!ignore) setError(explainError(error));
@@ -64,7 +67,7 @@ export function useReport(commute: Commute, now: Date) {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [commute, attempt]);
+  }, [commute, attempt, isSaved]);
 
   // Compares the whole commute, because editing it makes its last report wrong.
   const last =

@@ -20,6 +20,10 @@ export default function RootLayout() {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
+            name="trip"
+            options={{ title: "Coming up", headerBackTitle: "Today" }}
+          />
+          <Stack.Screen
             name="add-commute"
             options={{ presentation: "modal", title: "Add commute" }}
           />

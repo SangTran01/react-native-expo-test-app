@@ -19,7 +19,7 @@ TTC, GO, weather  →  .NET server  →  Expo push service  →  phone
 
 | Screen | Purpose |
 |---|---|
-| Today | The answer for the next commute, then the status of each line and the weather |
+| Today | The answer for the next commute, then the status of each line, the weather and the commutes after it |
 | Commutes | Saved commutes, each with an on/off switch and a way to edit it |
 | Add or edit commute | Start, destination, when to arrive or leave, and a suggested route (or lines chosen by hand), then days, a reminder and a name |
 | Alerts | What was sent in the last 30 days, why, and how each problem turned out |
@@ -50,6 +50,8 @@ The margins come from 25 minutes of predictions recorded on a weekday afternoon.
 Changing the arrival time of a saved commute moves the time to leave by the same amount, because the start isn't stored and so the trip can't be looked up again. Choosing the route again checks the timetable.
 
 The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time.
+
+Today keeps showing a trip planned by when to arrive until that time, so that the transfers are at hand on the way. For other trips nobody knows how long they take, so Today moves on after the latest time to leave.
 
 ## Without a connection
 

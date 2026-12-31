@@ -2,15 +2,15 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { formatDay, formatTime, formatWindow } from "@/commutes/format";
 import { formatLine } from "@/commutes/lines";
-import type { NextCommute } from "@/commutes/nextCommute";
-import type { Commute, LeaveTime, LineReport } from "@/commutes/types";
+import type { LeaveTime, LineReport } from "@/commutes/types";
+import type { UpcomingCommute } from "@/commutes/upcoming";
 import { colors } from "@/theme";
 
 import { Badge } from "./Badge";
 import { Icon, IconCircle, type IconName } from "./Icon";
 
 type Props = {
-  next: NextCommute;
+  trip: UpcomingCommute;
   /** Null if the lines haven't been checked. */
   lines: LineReport[] | null;
   /** Null unless the commute was planned to arrive on time and starts shortly. */
@@ -20,10 +20,10 @@ type Props = {
 };
 
 /** The one-glance answer: is this commute OK? */
-export function AnswerCard({ next, lines, leave, error }: Props) {
-  const { commute, daysAway, weekday, isSoon } = next;
+export function AnswerCard({ trip, lines, leave, error }: Props) {
+  const { commute, daysAway, weekday } = trip;
   const { color, dark, icon, answer, detail } = lines
-    ? getAnswer(lines, next, leave)
+    ? getAnswer(lines, trip, leave)
     : getUnchecked(error);
 
   return (
@@ -53,8 +53,7 @@ export function AnswerCard({ next, lines, leave, error }: Props) {
       <View style={styles.time}>
         <Icon name="clock" size={16} color={colors.onStatus} />
         <Text style={styles.timeText}>
-          {formatDay(daysAway, weekday)},{" "}
-          {formatPlan(commute, isSoon && !!lines)}
+          {formatDay(daysAway, weekday)}, {formatPlan(trip, !!lines)}
         </Text>
       </View>
     </View>
@@ -71,13 +70,15 @@ type Answer = {
 
 /** Formats a commute's time, such as "leave by 8:04 AM, arrive by 8:45 AM". */
 function formatPlan(
-  { leaveFrom, leaveUntil, arrival }: Commute,
-  isSoon: boolean,
+  { commute, isSoon, isUnderWay }: UpcomingCommute,
+  isChecked: boolean,
 ): string {
+  const { leaveFrom, leaveUntil, arrival } = commute;
   if (!arrival) return formatWindow(leaveFrom, leaveUntil);
   const arrive = `arrive by ${formatTime(arrival.arriveBy)}`;
   // The answer above gives the time to leave once it's nearly time.
-  return isSoon ? arrive : `leave by ${formatTime(leaveFrom)}, ${arrive}`;
+  const isLeaveKnown = isUnderWay || (isSoon && isChecked);
+  return isLeaveKnown ? arrive : `leave by ${formatTime(leaveFrom)}, ${arrive}`;
 }
 
 /** Says that nothing is known, because an old answer could hide a new problem. */
@@ -94,7 +95,7 @@ function getUnchecked(error?: string | null): Answer {
 /** Gives advice only when it's nearly time to leave, since problems come and go. */
 function getAnswer(
   lines: LineReport[],
-  { commute, isSoon }: NextCommute,
+  { commute, isSoon, isUnderWay }: UpcomingCommute,
   leave: LeaveTime | null,
 ): Answer {
   const problems = lines.filter((line) => line.status === "problem");
@@ -151,6 +152,15 @@ function getAnswer(
       detail: leave?.arriveAt
         ? `No problems found, arriving about ${formatTime(leave.arriveAt)}`
         : "No problems found",
+    };
+  }
+  if (isUnderWay) {
+    return {
+      color: colors.ok,
+      dark: colors.okDark,
+      icon: "check",
+      answer: "On your way",
+      detail: "No problems found",
     };
   }
   return {

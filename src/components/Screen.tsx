@@ -5,21 +5,27 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "@/theme";
 
 type Props = PropsWithChildren<{
-  title: string;
+  /** Leave out on a screen that has a header with its title. */
+  title?: string;
   /** A short line above the title, such as the date. */
   overline?: string;
 }>;
 
 export function Screen({ title, overline, children }: Props) {
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          {overline && <Text style={styles.overline}>{overline}</Text>}
-          <Text accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-        </View>
+    <SafeAreaView edges={title ? ["top"] : []} style={styles.screen}>
+      <ScrollView
+        contentInsetAdjustmentBehavior={title ? undefined : "automatic"}
+        contentContainerStyle={styles.content}
+      >
+        {title && (
+          <View style={styles.header}>
+            {overline && <Text style={styles.overline}>{overline}</Text>}
+            <Text accessibilityRole="header" style={styles.title}>
+              {title}
+            </Text>
+          </View>
+        )}
         {children}
       </ScrollView>
     </SafeAreaView>
