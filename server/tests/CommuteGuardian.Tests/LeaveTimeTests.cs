@@ -174,7 +174,7 @@ public sealed class LeaveTimeTests : IDisposable
         Assert.Equal(3, _sent.Count);
         AssertLastSent(
             "🚶 Leave now", "To work · arrive by 8:45 AM",
-            "510 Spadina is now due at 8:05 AM. Earlier we said to leave by 8:04 AM. The TTC hasn’t given a reason.");
+            "Catch the 510 Spadina due at 8:05 AM. Earlier we said to leave by 8:04 AM.");
     }
 
     [Fact]

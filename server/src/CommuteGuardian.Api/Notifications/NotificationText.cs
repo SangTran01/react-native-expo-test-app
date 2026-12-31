@@ -55,13 +55,21 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
 
     /// <summary>Changes the time to leave that an earlier notification gave.</summary>
     public static NotificationText ForMove(
-        Commute commute, LeaveTime leave, DateTime before, List<NotifiedProblem> problems, Coverage coverage, DateTime localNow) => new(
-        IsNow(leave, localNow) ? "🚶 Leave now" : $"🕒 Leave by {Format(leave.LeaveAt)} instead",
-        commute.Name + DescribeGoal(commute, leave),
-        $"{LineCatalog.GetName(commute.Lines[0])} is now due at {Format(leave.BoardAt!.Value)}. Earlier we said to leave by {Format(before)}."
-            + (problems.Count > 0 ? '\n' + Describe(commute, problems)
-                : coverage.IsCurrent(commute.Lines[0]) ? $" {Capitalize(GetAgencyName(commute.Lines[0]))} hasn’t given a reason."
-                : " Couldn’t check for problems."));
+        Commute commute, LeaveTime leave, DateTime before, List<NotifiedProblem> problems, Coverage coverage, DateTime localNow)
+    {
+        var first = commute.Lines[0];
+        var (name, due) = (LineCatalog.GetName(first), Format(leave.BoardAt!.Value));
+        // An earlier time can mean that it comes sooner, or that people need the one before. Neither is a delay to explain.
+        var isEarlier = leave.LeaveAt < before;
+        var status = problems.Count > 0 ? '\n' + Describe(commute, problems)
+            : !coverage.IsCurrent(first) ? " Couldn’t check for problems."
+            : isEarlier ? ""
+            : $" {Capitalize(GetAgencyName(first))} hasn’t given a reason.";
+        return new NotificationText(
+            IsNow(leave, localNow) ? "🚶 Leave now" : $"🕒 Leave by {Format(leave.LeaveAt)} instead",
+            commute.Name + DescribeGoal(commute, leave),
+            $"{(isEarlier ? $"Catch the {name} due at {due}." : $"{name} is now due at {due}.")} Earlier we said to leave by {Format(before)}.{status}");
+    }
 
     private static bool IsNow(LeaveTime leave, DateTime localNow) => leave.LeaveAt <= localNow.AddMinutes(1);
 
