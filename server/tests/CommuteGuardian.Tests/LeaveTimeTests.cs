@@ -278,6 +278,71 @@ public sealed class LeaveTimeTests : IDisposable
         AssertSent("⚠️ Consider leaving early", "To work · usually leave by 8:04 AM", "Line 2: Delays westbound at Pape station.");
     }
 
+    [Theory]
+    // Until arriving at 8:45, although the latest time to leave is 8:34.
+    [InlineData("2", 22, "08:40", 1)]
+    [InlineData("2", 22, "08:45", 1)]
+    [InlineData("2", 22, "08:46", 0)]
+    // The 510 is behind them once only the rest of the trip is left, unless they may not have left yet.
+    [InlineData("510", 22, "08:34", 1)]
+    [InlineData("510", 22, "08:35", 0)]
+    [InlineData("510", 5, "08:40", 1)]
+    [InlineData("510", 5, "08:41", 0)]
+    public async Task Warns_on_the_way_about_lines_still_ahead(string route, int restMinutes, string time, int expected)
+    {
+        await SaveAsync(ToWork with { RemindMinutes = null, Arrival = ToWork.Arrival! with { RestMinutes = restMinutes } });
+        SetTime("07:00");
+        await RecordAsync(new TransitAlert(
+            "a", $"{route}: Delays due to a signal problem.", "", "SignificantDelays", "UnknownCause", [route], [], null, null));
+
+        SetTime(time);
+        await RunAsync();
+
+        Assert.Equal(expected, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Says_when_to_arrive_in_a_warning_on_the_way()
+    {
+        await SaveAsync(ToWork with { RemindMinutes = null });
+        SetTime("08:36");
+        await RecordAsync(new TransitAlert(
+            "a", "Line 2: Delays westbound at Pape station.", "", "SignificantDelays", "UnknownCause", ["2"], [], null, null));
+
+        SetTime("08:38");
+        await RunAsync();
+
+        AssertSent("⚠️ Problem on your route", "To work · arrive by 8:45 AM", "Line 2: Delays westbound at Pape station.");
+        Assert.Equal(7 * 60, _sent[0].GetProperty("ttl").GetInt32());
+    }
+
+    [Fact]
+    public async Task Does_not_remind_people_who_should_be_on_their_way()
+    {
+        var commute = await SaveAsync();
+        SetTime("08:36");
+        SetLiveTimes("08:43");
+
+        await RunAsync();
+
+        Assert.Empty(_sent);
+        Assert.Null(await GetLeaveAsync(commute));
+    }
+
+    [Fact]
+    public async Task Ends_a_short_trip_when_it_should_arrive()
+    {
+        // The latest time to leave, 8:34, is after that.
+        var commute = await SaveAsync(ToWork with { Arrival = new("08:20", WalkMinutes: 4, RideMinutes: 5, RestMinutes: 2) });
+        SetLiveTimes("08:30");
+
+        SetTime("08:20");
+        Assert.NotNull(await GetLeaveAsync(commute));
+        SetTime("08:21");
+        Assert.Null(await GetLeaveAsync(commute));
+        Assert.True((await GetArrivalsAsync(commute))!.IsTooEarly);
+    }
+
     [Fact]
     public async Task Still_reminds_after_warning_about_a_problem()
     {

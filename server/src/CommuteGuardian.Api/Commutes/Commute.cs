@@ -34,9 +34,15 @@ public sealed class Commute
     // Warning earlier than this mostly adds alerts that no longer matter on departure.
     private static readonly TimeSpan WatchBefore = TimeSpan.FromMinutes(30);
 
-    /// <summary>Returns the day of the trip that is under way or about to start, or null if there is none.</summary>
-    public DateOnly? GetTravelDate(DateTime localNow)
+    /// <summary>When the trip is over, or the latest time to leave if it isn't known how long the trip takes.</summary>
+    public TimeOnly EndsAt => Arrival?.ArriveBy ?? LeaveUntil;
+
+    /// <summary>Returns the day of the trip that people are leaving for or about to, or null if there is none.</summary>
+    /// <param name="untilArrival">Whether to include a trip that people should have left for already.</param>
+    public DateOnly? GetTravelDate(DateTime localNow, bool untilArrival = false)
     {
+        var lastTime = untilArrival || EndsAt < LeaveUntil ? EndsAt : LeaveUntil;
+
         // A trip just after midnight is watched from the day before.
         var today = DateOnly.FromDateTime(localNow);
         foreach (var date in new[] { today, today.AddDays(1) })
@@ -44,12 +50,21 @@ public sealed class Commute
             var weekday = date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek;
             if (Days.Contains(weekday)
                 && localNow >= date.ToDateTime(LeaveFrom) - WatchBefore
-                && localNow <= date.ToDateTime(LeaveUntil))
+                && localNow <= date.ToDateTime(lastTime))
             {
                 return date;
             }
         }
 
         return null;
+    }
+
+    /// <summary>Returns the lines still to be used on a trip. Only the end of the first one can be worked out.</summary>
+    public IEnumerable<CommuteLine> GetLinesAhead(DateOnly date, DateTime localNow)
+    {
+        var isPastFirst = Arrival is { } plan
+            && localNow > date.ToDateTime(LeaveUntil)
+            && localNow > date.ToDateTime(plan.ArriveBy).AddMinutes(-plan.RestMinutes);
+        return isPastFirst ? Lines.Skip(1) : Lines;
     }
 }

@@ -30,8 +30,8 @@ Every screen needs loading, empty, error and offline states.
 
 Send one only if all of these are true:
 
-1. The commute is on, runs today, and its departure window is open or starts within 30 minutes.
-2. The problem affects one of its lines, in the direction travelled, and has been active for at least 2 minutes. If an alert doesn't name a direction, it counts for both. Closures and detours count only at stops the commute passes. Delays count anywhere on the line, because they spread.
+1. The commute is on, runs today, and its departure window is open or starts within 30 minutes. A trip planned by when to arrive counts until then.
+2. The problem affects one of its lines that is still ahead, in the direction travelled, and has been active for at least 2 minutes. If an alert doesn't name a direction, it counts for both. Closures and detours count only at stops the commute passes. Delays count anywhere on the line, because they spread.
 3. It is a real disruption: no service, reduced service, significant delays or a detour. Surveys, elevator outages and long-running route changes don't count.
 4. This problem hasn't already been sent for this commute today, unless it got worse.
 

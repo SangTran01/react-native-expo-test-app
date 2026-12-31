@@ -13,7 +13,7 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
 
     public static NotificationText ForProblems(Commute commute, List<NotifiedProblem> problems, bool hasStarted) => new(
         hasStarted ? "⚠️ Problem on your route" : LeaveEarly,
-        $"{commute.Name} · {FormatWindow(commute.LeaveFrom, commute.LeaveUntil)}",
+        $"{commute.Name} · {(commute.Arrival is { } plan ? $"arrive by {Format(plan.ArriveBy)}" : FormatWindow(commute.LeaveFrom, commute.LeaveUntil))}",
         Describe(commute, problems));
 
     /// <param name="problems">Known problems. These replace the usual advice, because the TTC rarely says how long they will last.</param>

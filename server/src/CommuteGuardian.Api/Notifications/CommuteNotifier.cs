@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CommuteGuardian.Api.Notifications;
 
-/// <summary>Tells people about problems on their commute shortly before they leave. Runs after each read of the feed.</summary>
+/// <summary>Tells people about problems on their commute, from shortly before they leave. Runs after each read of the feed.</summary>
 public sealed class CommuteNotifier(
     AppDbContext db, ExpoPushClient expo, LeaveTimeEstimator estimator, TimeProvider clock, ILogger<CommuteNotifier> logger)
 {
@@ -38,7 +38,7 @@ public sealed class CommuteNotifier(
                 (commute, device) => new { Commute = commute, Device = device })
             .ToListAsync(cancellationToken);
         var due = watched
-            .Select(item => (item.Commute, item.Device, Date: item.Commute.GetTravelDate(localNow)))
+            .Select(item => (item.Commute, item.Device, Date: item.Commute.GetTravelDate(localNow, untilArrival: true)))
             .Where(item => item.Date is not null)
             .ToList();
         if (due.Count == 0)
@@ -57,7 +57,7 @@ public sealed class CommuteNotifier(
         foreach (var (commute, device, travelDate) in due)
         {
             var date = travelDate!.Value;
-            var problems = FindProblems(commute, alerts, now);
+            var problems = FindProblems(commute.GetLinesAhead(date, localNow), alerts, now);
             // Leaving at another time is a new trip, so what was sent about the old one doesn't count.
             var sent = await db.SentNotifications.AsNoTracking()
                 .Where(notification => notification.CommuteId == commute.Id
@@ -83,7 +83,8 @@ public sealed class CommuteNotifier(
     private async Task<LeaveTime?> FindDueReminderAsync(
         Commute commute, DateOnly date, DateTime localNow, CancellationToken cancellationToken)
     {
-        if (commute.RemindMinutes is not { } minutes)
+        // On the way, the next streetcar is no longer theirs to catch.
+        if (commute.RemindMinutes is not { } minutes || commute.GetTravelDate(localNow) != date)
         {
             return null;
         }
@@ -92,8 +93,8 @@ public sealed class CommuteNotifier(
         return localNow >= leave.LeaveAt.AddMinutes(-minutes) && localNow <= leave.LeaveAt + MaxReminderDelay ? leave : null;
     }
 
-    private static List<NotifiedProblem> FindProblems(Commute commute, List<AlertRecord> alerts, DateTime now) => (
-        from line in commute.Lines
+    private static List<NotifiedProblem> FindProblems(IEnumerable<CommuteLine> lines, List<AlertRecord> alerts, DateTime now) => (
+        from line in lines
         let routeId = LineCatalog.GetTtcRouteId(line.LineId)
         where routeId is not null
         from alert in alerts
@@ -124,7 +125,10 @@ public sealed class CommuteNotifier(
         bool isReminder, DateTime localNow, CancellationToken cancellationToken)
     {
         var sentAt = clock.GetUtcNow().UtcDateTime;
-        var secondsLeft = (int)(date.ToDateTime(commute.LeaveUntil) - localNow).TotalSeconds;
+        // Advice about leaving is no use later, but a problem still is.
+        var isAboutLeaving = isReminder || localNow < date.ToDateTime(commute.LeaveFrom);
+        var usefulUntil = isAboutLeaving ? commute.LeaveUntil : commute.EndsAt;
+        var secondsLeft = (int)(date.ToDateTime(usefulUntil) - localNow).TotalSeconds;
         var message = new PushMessage(
             device.PushToken,
             text.Title,
