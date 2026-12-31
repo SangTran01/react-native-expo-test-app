@@ -5,6 +5,7 @@ using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using CommuteGuardian.Api.Notifications;
+using CommuteGuardian.Api.Reports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -300,62 +301,135 @@ public sealed class NotificationTests : IDisposable
     }
 
     [Fact]
-    public async Task Sends_a_test_only_to_a_registered_phone()
-    {
-        Assert.Equal(HttpStatusCode.NotFound, (await _phone.PostAsync("/api/push-token/test", null)).StatusCode);
-
-        await SetUpAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await _phone.PostAsync("/api/push-token/test", null)).StatusCode);
-        Assert.Equal("✅ Notifications are on", Assert.Single(_sent).GetProperty("title").GetString());
-
-        _answer = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await _phone.PostAsync("/api/push-token/test", null)).StatusCode);
-    }
-
-    [Fact]
     public async Task Sends_a_demo_that_leaves_no_trace()
     {
-        var commute = await SetUpAsync();
+        var commute = await SetUpAsync(ToWork with { Lines = [new("ttc-510"), new("ttc-2")] });
         var path = $"/api/commutes/{commute.Id}/demo";
         Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateDevice(new string('z', 43)).PostAsync(path, null)).StatusCode);
 
-        var response = await _phone.PostAsync(path, null);
+        var demo = await StartDemoAsync(path);
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        var count = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32();
-        for (var tries = 0; _sent.Count < count && tries < 100; tries++)
+        Assert.True(demo.GetProperty("sendsNotifications").GetBoolean());
+        Assert.Equal("Demo · " + commute.Name, demo.GetProperty("commute").GetProperty("name").GetString());
+        for (var tries = 0; _sent.Count < 4 && tries < 100; tries++)
         {
             await Task.Delay(20);
         }
 
-        Assert.Equal(count, _sent.Count);
+        Assert.Equal(4, _sent.Count);
         Assert.All(_sent, message => Assert.StartsWith("Demo · ", message.GetProperty("subtitle").GetString()));
         Assert.Equal(0, await QueryAsync(db => db.SentNotifications.CountAsync()));
+        // The app and the notifications give the same reason.
+        var steps = demo.GetProperty("steps");
+        Assert.False(steps[1].TryGetProperty("notification", out _));
+        var problem = steps[1].GetProperty("report").GetProperty("lines")[0].GetProperty("problems")[0].GetString()!;
+        Assert.EndsWith(problem, _sent[1].GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task Shows_a_demo_without_notifications()
+    {
+        var response = await _phone.PostAsJsonAsync("/api/commutes", ToWork);
+        var commute = (await response.Content.ReadFromJsonAsync<CommuteResponse>())!;
+
+        var demo = await StartDemoAsync($"/api/commutes/{commute.Id}/demo");
+
+        Assert.False(demo.GetProperty("sendsNotifications").GetBoolean());
+        Assert.NotEqual(0, demo.GetProperty("steps").GetArrayLength());
+        await Task.Delay(150);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public async Task Stops_a_demo()
+    {
+        using var slow = _factory.WithWebHostBuilder(builder => builder.UseSetting("Demo:Second", "00:00:00.02"));
+        var phone = slow.CreateClient();
+        phone.DefaultRequestHeaders.Authorization = _phone.DefaultRequestHeaders.Authorization;
+        var commute = await SetUpAsync(phone: phone);
+
+        await phone.PostAsync($"/api/commutes/{commute.Id}/demo", null);
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.DeleteAsync("/api/demo")).StatusCode);
+
+        // The first one would have come after 0.2 seconds.
+        await Task.Delay(500);
+        Assert.Empty(_sent);
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.DeleteAsync("/api/demo")).StatusCode);
     }
 
     [Fact]
     public void Tells_a_story_in_the_demo()
     {
-        var commute = new Commute
-        {
-            DeviceHash = "", Name = "To work", Days = [1], LeaveFrom = new(8, 0), LeaveUntil = new(8, 30), Enabled = true, CreatedAt = default,
-            Lines = [new() { LineId = "ttc-510" }, new() { LineId = "ttc-2" }],
-            Arrival = new() { ArriveBy = new(8, 45), WalkMinutes = 4, RideMinutes = 10, RestMinutes = 20 },
-        };
+        var commute = DemoCommute("ttc-510", "ttc-2");
         var now = new DateTime(2027, 1, 11, 14, 0, 30);
+
+        var demo = DemoSender.Create(commute, "track work", now, sendsNotifications: true);
 
         Assert.Equal(
             [
                 new("🚶 Leave by 2:10 PM", "Demo · To work · arrive by 2:51 PM", "510 Spadina is due at 2:16 PM. No problems reported."),
                 new("🕒 Leave by 2:14 PM instead", "Demo · To work · arrive by 2:51 PM",
-                    "510 Spadina is now due at 2:20 PM. Earlier we said to leave by 2:10 PM.\n510 Spadina: Delays due to a signal problem."),
+                    "510 Spadina is now due at 2:20 PM. Earlier we said to leave by 2:10 PM.\n510 Spadina: Delays due to track work."),
                 new("🕒 You may be late", "Demo · To work · arriving about 3:02 PM",
-                    "510 Spadina is now due at 2:32 PM.\n510 Spadina: Delays due to a signal problem."),
+                    "510 Spadina is now due at 2:32 PM.\n510 Spadina: Delays due to track work."),
+                new("✅ Back on time", "Demo · To work · arrive by 2:51 PM", "510 Spadina is now due at 2:21 PM."),
             ],
-            DemoSender.CreateTexts(commute, now));
+            demo.Steps.Select(step => step.Notification!));
+        // What the app shows has to match.
+        Assert.Equal(["14:10", "14:14", null, null], demo.Steps.Select(step => step.Report.Leave?.LeaveAt));
+        Assert.Equal([null, null, "15:02", "14:51"], demo.Steps.Select(step => step.Report.OnTheWay?.ArriveAt));
+        Assert.Equal(
+            [LineStatus.Ok, LineStatus.Problem, LineStatus.Problem, LineStatus.Ok],
+            demo.Steps.Select(step => step.Report.Lines[0].Status));
+        Assert.All(demo.Steps, step => Assert.Equal(LineStatus.Ok, step.Report.Lines[1].Status));
+        Assert.Equal(new DateTime(2027, 1, 11, 19, 32, 0), demo.Steps[2].Report.Arrivals!.Times[0]);
+        Assert.True(demo.Steps[^1].AfterSeconds < demo.EndsAfterSeconds);
+    }
 
-        commute.Lines.RemoveAt(0);
-        Assert.Equal(["🚶 Leave by 2:10 PM", "⚠️ Consider leaving early"], DemoSender.CreateTexts(commute, now).Select(text => text.Title));
+    [Fact]
+    public void Gives_no_new_times_in_a_subway_demo()
+    {
+        var demo = DemoSender.Create(DemoCommute("ttc-2"), "a cleanup", new DateTime(2027, 1, 11, 14, 0, 30), sendsNotifications: true);
+
+        Assert.Equal(["🚶 Leave by 2:10 PM", "⚠️ Consider leaving early", null], demo.Steps.Select(step => step.Notification?.Title));
+        Assert.All(demo.Steps, step => Assert.Equal(new LeaveReport("14:10", null, null), step.Report.Leave));
+        Assert.All(demo.Steps, step => Assert.Null(step.Report.Arrivals));
+        Assert.Equal([LineStatus.Ok, LineStatus.Problem, LineStatus.Ok], demo.Steps.Select(step => step.Report.Lines[0].Status));
+    }
+
+    [Fact]
+    public void Compares_trains_with_the_timetable_in_a_go_demo()
+    {
+        var demo = DemoSender.Create(DemoCommute("go-lakeshore-west"), "rail traffic", new DateTime(2027, 1, 11, 14, 0, 30), sendsNotifications: true);
+
+        var train = demo.Steps[1].Report.Arrivals!.Trains![0];
+        Assert.Equal(TimeSpan.FromMinutes(4), train.ExpectedAt - train.ScheduledAt);
+    }
+
+    [Theory]
+    [InlineData("ttc-2", "track work", "traffic")]
+    [InlineData("ttc-510", "traffic", "a signal problem")]
+    [InlineData("ttc-29", "road work", "track work")]
+    [InlineData("go-lakeshore-west", "track work", "traffic")]
+    [InlineData("other-go-transit-21", "traffic", "track work")]
+    public void Picks_causes_that_suit_the_line(string lineId, string expected, string unexpected)
+    {
+        Assert.Contains(expected, DemoSender.GetCauses(lineId));
+        Assert.DoesNotContain(unexpected, DemoSender.GetCauses(lineId));
+    }
+
+    private static Commute DemoCommute(params string[] lineIds) => new()
+    {
+        DeviceHash = "", Name = "To work", Days = [1], LeaveFrom = new(8, 0), LeaveUntil = new(8, 30), Enabled = true, CreatedAt = default,
+        Lines = [.. lineIds.Select(id => new CommuteLine { LineId = id })],
+        Arrival = new() { ArriveBy = new(8, 45), WalkMinutes = 4, RideMinutes = 10, RestMinutes = 20 },
+    };
+
+    private async Task<JsonElement> StartDemoAsync(string path)
+    {
+        var response = await _phone.PostAsync(path, null);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
@@ -20,8 +19,8 @@ public static partial class PushTokenEndpoints
         pushToken.MapGet("", GetAsync);
         pushToken.MapPut("", SaveAsync);
         pushToken.MapDelete("", DeleteAsync);
-        pushToken.MapPost("test", SendTestAsync);
         app.MapPost("/api/commutes/{id:guid}/demo", StartDemoAsync).RequireAuthorization().RequireRateLimiting(RateLimit);
+        app.MapDelete("/api/demo", StopDemo).RequireAuthorization().RequireRateLimiting(RateLimit);
     }
 
     private static async Task<IResult> GetAsync(
@@ -67,36 +66,7 @@ public static partial class PushTokenEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Lets someone check that notifications arrive without waiting for a real problem.</summary>
-    private static async Task<IResult> SendTestAsync(
-        ClaimsPrincipal user, AppDbContext db, ExpoPushClient expo, CancellationToken cancellationToken)
-    {
-        var deviceHash = user.GetDeviceHash();
-        var device = await db.PushDevices.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.DeviceHash == deviceHash, cancellationToken);
-        if (device is null)
-        {
-            return Results.NotFound();
-        }
-
-        try
-        {
-            var ticket = await expo.SendAsync(
-                new PushMessage(device.PushToken, "✅ Notifications are on", "This is a test. You’ll hear from us when something is wrong, or when it’s time to leave if you set a reminder."),
-                cancellationToken);
-            return ticket.IsOk
-                ? Results.NoContent()
-                : Results.Problem($"Expo refused it: {ticket.Details?.Error}", statusCode: StatusCodes.Status502BadGateway);
-        }
-        catch (Exception exception) when (
-            exception is HttpRequestException or JsonException or OperationCanceledException
-            && !cancellationToken.IsCancellationRequested)
-        {
-            return Results.Problem("The push service isn't available.", statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-    }
-
-    /// <summary>Sends made-up notifications about a commute, a few seconds apart.</summary>
+    /// <summary>Plays a made-up delay on a commute, which the app shows while its notifications arrive.</summary>
     private static async Task<IResult> StartDemoAsync(
         Guid id, ClaimsPrincipal user, AppDbContext db, DemoSender demo, CancellationToken cancellationToken)
     {
@@ -105,14 +75,13 @@ public static partial class PushTokenEndpoints
             item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
         var device = await db.PushDevices.AsNoTracking()
             .SingleOrDefaultAsync(item => item.DeviceHash == deviceHash, cancellationToken);
-        if (commute is null || device is null)
-        {
-            return Results.NotFound();
-        }
+        return commute is null ? Results.NotFound() : Results.Ok(demo.Start(commute, device));
+    }
 
-        return demo.Start(commute, device) is { } count
-            ? Results.Accepted(value: new { count })
-            : Results.Problem("A demo is running already.", statusCode: StatusCodes.Status409Conflict);
+    private static IResult StopDemo(ClaimsPrincipal user, DemoSender demo)
+    {
+        demo.Stop(user.GetDeviceHash());
+        return Results.NoContent();
     }
 
     [GeneratedRegex(@"\AExpo(?:nent)?PushToken\[[A-Za-z0-9_-]{1,100}\]\z")]

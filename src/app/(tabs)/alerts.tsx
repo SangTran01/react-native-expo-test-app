@@ -5,7 +5,6 @@ import { Text } from "react-native";
 import { formatMoment, groupByDay } from "@/alerts/format";
 import { useSentAlerts } from "@/alerts/useSentAlerts";
 import { useCommutes } from "@/commutes/CommutesContext";
-import { DataCredit } from "@/components/DataCredit";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingOrError } from "@/components/LoadingOrError";
 import { Screen } from "@/components/Screen";
@@ -47,8 +46,8 @@ export default function AlertsScreen() {
             icon="bellOff"
             title="Notifications are off"
             message="Turn them on to hear about problems before you leave. They’ll be listed here too."
-            action="Go to Commutes"
-            onPress={() => router.navigate("/commutes")}
+            action="Open settings"
+            onPress={() => router.push("/settings")}
           />
         ) : (
           <EmptyState
@@ -88,7 +87,6 @@ export default function AlertsScreen() {
         </Fragment>
       ))}
       <Text style={shared.note}>Shows the last 30 days.</Text>
-      <DataCredit />
     </Screen>
   );
 }

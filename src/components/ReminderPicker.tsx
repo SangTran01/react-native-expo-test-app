@@ -31,7 +31,8 @@ export function ReminderPicker({ minutes, onChange }: Props) {
         {minutes
           ? `One notification each time you travel, ${minutes} minutes before it’s time to leave.`
           : "You’ll still hear about problems."}
-        {isOn === false && " Turn on notifications in Commutes to get them."}
+        {isOn === false &&
+          " Notifications are off. Turn them on in this app’s settings to get any."}
       </Text>
     </>
   );

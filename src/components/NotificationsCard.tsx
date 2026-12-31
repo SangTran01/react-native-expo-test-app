@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Linking, StyleSheet, Switch, Text, View } from "react-native";
 
 import { explainError } from "@/api/client";
-import { sendTestPush } from "@/api/pushApi";
 import { isSupported } from "@/notifications/device";
 import { useNotifications } from "@/notifications/NotificationsContext";
 import { colors, shared } from "@/theme";
@@ -10,40 +9,27 @@ import { colors, shared } from "@/theme";
 import { Button } from "./Button";
 import { IconCircle } from "./Icon";
 
-/** Turns notifications on and off, and sends a test. */
+/** Turns notifications on and off. */
 export function NotificationsCard() {
   const { isOn, loadError, reload, turnOn, turnOff } = useNotifications();
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isSupported) return null;
 
-  async function run(failure: string, action: () => Promise<void>) {
+  async function toggle(value: boolean) {
     setBusy(true);
     setDenied(false);
-    setMessage(null);
+    setError(null);
     try {
-      await action();
+      if (value) setDenied(!(await turnOn()));
+      else await turnOff();
     } catch (error) {
-      setMessage(`${failure} ${explainError(error)}`);
+      setError(`Couldn’t change notifications. ${explainError(error)}`);
     } finally {
       setBusy(false);
     }
-  }
-
-  function toggle(value: boolean) {
-    return run("Couldn’t change notifications.", async () => {
-      if (value) setDenied(!(await turnOn()));
-      else await turnOff();
-    });
-  }
-
-  function sendTest() {
-    return run("Couldn’t send a test.", async () => {
-      await sendTestPush();
-      setMessage("Test sent. It should arrive in a few seconds.");
-    });
   }
 
   return (
@@ -81,26 +67,19 @@ export function NotificationsCard() {
       {denied && (
         <>
           <Text accessibilityRole="alert" style={styles.message}>
-            Notifications are blocked for this app. Allow them in Settings, then
-            turn this on.
+            Notifications are blocked for this app. Allow them in your phone’s
+            settings, then turn this on.
           </Text>
           <Button
-            title="Open Settings"
+            title="Open phone settings"
             onPress={() => Linking.openSettings()}
           />
         </>
       )}
-      {message && (
+      {error && (
         <Text accessibilityRole="alert" style={styles.message}>
-          {message}
+          {error}
         </Text>
-      )}
-      {isOn && (
-        <Button
-          title="Send a test notification"
-          disabled={busy}
-          onPress={sendTest}
-        />
       )}
     </View>
   );

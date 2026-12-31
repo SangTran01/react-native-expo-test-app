@@ -23,6 +23,7 @@ TTC, GO, weather  →  .NET server  →  Expo push service  →  phone
 | Commutes | Saved commutes, each with an on/off switch and a way to edit it |
 | Add or edit commute | Start, destination, when to arrive or leave, and a suggested route (or lines chosen by hand), then days, a reminder and a name |
 | Alerts | What was sent in the last 30 days, why, and how each problem turned out |
+| Settings | Notifications, a demo and the data credits. Opened with the gear at the top of each tab |
 
 Every screen needs loading, empty, error and offline states.
 
@@ -61,7 +62,7 @@ If a trip would be late, Today says why: it's past the usual time to leave, ther
 
 After someone says they've left, the app follows the first streetcar, bus or train due after they get to the stop. If it comes much later, or they will miss their GO train, it says so with the new arrival time. Once it has come, the app takes it that they are on it. This doesn't work for the subway, which has no live times here.
 
-For demos, a button on Today sends made-up notifications for a commute: a reminder, a delay before leaving, and a longer one at the stop.
+For demos, a button in Settings plays a made-up delay on the next commute, with a random cause that suits the line. Today shows it while its notifications arrive: a reminder, a delay before leaving, a longer one at the stop, and then its end. It takes 3 minutes. The server writes the whole story when it starts, so that the app and the notifications always agree. Nothing of it is saved, and real notifications still come.
 
 Today keeps showing a trip planned by when to arrive until that time, so that the transfers are at hand on the way. For other trips nobody knows how long they take, so Today moves on after the latest time to leave.
 
@@ -73,9 +74,9 @@ The app shows the last commutes and alerts it loaded, and says so. A report on t
 
 | Source | Status |
 |---|---|
-| [TTC GTFS-Realtime](https://gtfsrt.ttc.ca/) | Working, no key. Open Government Licence – Toronto, credited on Today. |
+| [TTC GTFS-Realtime](https://gtfsrt.ttc.ca/) | Working, no key. Open Government Licence – Toronto, credited in Settings. |
 | [Transitous](https://transitous.org/api/) | Working, no key. Finds places and routes when a commute is added. Free for open-source, non-commercial apps, with no uptime guarantee. Credited on Add commute. |
-| [GO API](https://api.openmetrolinx.com/OpenDataAPI/) | Working, needs a free key that stays on the server. Notices, cancellations, timetable and live times. Open Government Licence – Ontario – Metrolinx, credited on Today and Alerts. |
+| [GO API](https://api.openmetrolinx.com/OpenDataAPI/) | Working, needs a free key that stays on the server. Notices, cancellations, timetable and live times. Open Government Licence – Ontario – Metrolinx, credited in Settings. |
 | [Open-Meteo](https://open-meteo.com/) | Reachable, no key. Confirm the terms before release. |
 
 ## Build order
@@ -86,7 +87,7 @@ The app shows the last commutes and alerts it loaded, and says so. A report on t
 - [x] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Alerts lists what was sent. The last results are kept on the phone for when there is no connection.
 - [x] **5. GO.** Records its alerts, shows live departures, and works out trips that mix GO and the TTC. Still to do: check its wording for real delays once some are recorded.
 - [ ] **5a. Weather.**
-- [x] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Checked on an iPhone with a real closure.
+- [x] **6. Push alerts.** The server decides what to send, and Settings turns notifications on. Checked on an iPhone with a real closure.
 - [ ] **6a. Smart leave time.** Plans a trip by when to arrive, and reminds people when to leave. Still to do: check the live times at rush hour.
 - [ ] **7. Release.** Host the server, then add an icon, dark mode and data credits.
 

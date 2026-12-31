@@ -28,6 +28,7 @@ const symbols = {
   next: symbol("chevron.right", "chevron_right"),
   pin: symbol("mappin", "location_on"),
   problem: symbol("exclamationmark", "priority_high"),
+  settings: symbol("gearshape.fill", "settings"),
   start: symbol("circle.circle", "trip_origin"),
   subway: symbol("tram.fill", "subway"),
   train: symbol("train.side.front.car", "train"),

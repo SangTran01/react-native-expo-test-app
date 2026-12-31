@@ -103,7 +103,7 @@ public sealed class CommuteReporter(
     {
         if (await waitTracker.UpdateAsync(commute, date, clock.GetTorontoNow(), cancellationToken) is { } wait)
         {
-            return new OnTheWayReport(Format(wait.BoardAt), Format(wait.ArriveAt), wait.Late);
+            return ToProgress(wait);
         }
 
         return commute.HasLeft(date) && commute.Departure is { HasBoarded: true, ArriveAt: { } arriveAt }
@@ -149,9 +149,13 @@ public sealed class CommuteReporter(
             return null;
         }
 
-        var leave = await estimator.EstimateAsync(commute, date, localNow, cancellationToken);
-        return new LeaveReport(Format(leave.LeaveAt)!, Format(leave.ArriveAt), Format(leave.BoardAt), leave.Late);
+        return ToReport(await estimator.EstimateAsync(commute, date, localNow, cancellationToken));
     }
+
+    internal static LeaveReport ToReport(LeaveTime leave) =>
+        new(Format(leave.LeaveAt)!, Format(leave.ArriveAt), Format(leave.BoardAt), leave.Late);
+
+    internal static OnTheWayReport ToProgress(LeaveTime wait) => new(Format(wait.BoardAt), Format(wait.ArriveAt), wait.Late);
 
     private static string? Format(DateTime? time) => time?.ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);
 }

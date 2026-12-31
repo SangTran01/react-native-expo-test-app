@@ -6,7 +6,6 @@ import { Button } from "@/components/Button";
 import { CommuteCard } from "@/components/CommuteCard";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingOrError } from "@/components/LoadingOrError";
-import { NotificationsCard } from "@/components/NotificationsCard";
 import { Screen } from "@/components/Screen";
 import { shared } from "@/theme";
 
@@ -58,7 +57,6 @@ export default function CommutesScreen() {
         variant="filled"
         onPress={addCommute}
       />
-      <NotificationsCard />
     </Screen>
   );
 }

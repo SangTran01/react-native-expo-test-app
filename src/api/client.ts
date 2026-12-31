@@ -12,11 +12,6 @@ class ServerError extends Error {
   }
 }
 
-/** Whether the server refused because something is going on already. */
-export function isConflict(error: unknown): boolean {
-  return error instanceof ServerError && error.status === 409;
-}
-
 /** Whether sending the same request again could work. */
 export function canRetry(error: unknown): boolean {
   return !(error instanceof ServerError) || error.status >= 500;

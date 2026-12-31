@@ -1,15 +1,15 @@
 import {
   useEffect,
   useEffectEvent,
-  useState,
   type PropsWithChildren,
+  type ReactNode,
 } from "react";
 import { Text } from "react-native";
 
 import { formatClock } from "@/commutes/format";
 import { useCommutes } from "@/commutes/CommutesContext";
 import { isGo } from "@/commutes/lines";
-import type { LeaveTime, LineReport } from "@/commutes/types";
+import type { CommuteReport, LeaveTime } from "@/commutes/types";
 import type { UpcomingCommute } from "@/commutes/upcoming";
 import { toMinutes, toTimeString } from "@/commutes/time";
 import { useReport } from "@/commutes/useReport";
@@ -17,8 +17,6 @@ import { shared } from "@/theme";
 
 import { AnswerCard } from "./AnswerCard";
 import { Button } from "./Button";
-import { DataCredit } from "./DataCredit";
-import { DemoButton } from "./DemoButton";
 import { TripTimeline } from "./TripTimeline";
 
 // Longer than nearly all gaps between streetcars, and between GO trains that run every half hour.
@@ -48,11 +46,7 @@ export function TripReport({
     departureVersion,
   );
   const trip = keepWaiting(upcoming, report?.leave ?? null);
-  const { isUnderWay } = trip;
-  const [simulating, setSimulating] = useState(false);
-
-  const onTheWay = trip.leftAt === null ? null : (report?.onTheWay ?? null);
-  const arriveAt = onTheWay?.arriveAt;
+  const arriveAt = trip.leftAt === null ? null : report?.onTheWay?.arriveAt;
   const onArrivalMoved = useEffectEvent(moveArrival);
   // The trip has to stay on the screen until they arrive.
   useEffect(() => {
@@ -87,43 +81,51 @@ export function TripReport({
     );
   }
 
-  const lines = simulating ? simulateDelay(report.lines) : report.lines;
-  // As the server would say about a delay to the first line.
-  const leave =
-    simulating && report.leave?.boardAt
-      ? { ...report.leave, allowsForProblems: true }
-      : report.leave;
+  return (
+    <>
+      <TripView trip={trip} now={now} report={report}>
+        <LeftButton trip={trip} now={now} leave={report.leave} />
+      </TripView>
+      <Text style={shared.note}>
+        {report.checkedAt &&
+          `Alerts checked at ${formatClock(new Date(report.checkedAt))}.`}
+        {error && " Couldn’t update just now."}
+      </Text>
+      {children}
+    </>
+  );
+}
+
+type ViewProps = {
+  trip: UpcomingCommute;
+  now: Date;
+  report: CommuteReport;
+  /** Goes between the answer and the trip. */
+  children?: ReactNode;
+};
+
+/** The answer for a trip, and each part of it. */
+export function TripView({ trip, now, report, children }: ViewProps) {
+  const { commute, isUnderWay, leftAt } = trip;
+  const { lines, leave, arrivals } = report;
+  const onTheWay = leftAt === null ? null : (report.onTheWay ?? null);
   const isWaiting = onTheWay
     ? onTheWay.boardAt !== null
     : mayBeWaiting(trip, now);
   return (
     <>
       <AnswerCard trip={trip} lines={lines} leave={leave} onTheWay={onTheWay} />
-      <LeftButton trip={trip} now={now} leave={leave} />
+      {children}
       <Trip>
         <TripTimeline
           lines={lines}
           stops={commute.lines}
           leaveFrom={commute.arrival && commute.leaveFrom}
-          arrivals={isWaiting ? report.arrivals : null}
+          arrivals={isWaiting ? arrivals : null}
           boardAt={(isUnderWay ? onTheWay : leave)?.boardAt}
           late={(isUnderWay ? onTheWay : leave)?.late}
         />
       </Trip>
-      <Text style={shared.note}>
-        {simulating
-          ? "The delay shown is simulated."
-          : report.checkedAt &&
-            `Alerts checked at ${formatClock(new Date(report.checkedAt))}.`}
-        {error && " Couldn’t update just now."}
-      </Text>
-      {children}
-      <Button
-        title={simulating ? "Back to live status" : "Simulate a delay"}
-        onPress={() => setSimulating(!simulating)}
-      />
-      <DemoButton commuteId={commute.id} />
-      <DataCredit />
     </>
   );
 }
@@ -206,16 +208,4 @@ function Trip({ children }: PropsWithChildren) {
       {children}
     </>
   );
-}
-
-/** Adds a made-up delay to the first line, for demos. */
-function simulateDelay([first, ...rest]: LineReport[]): LineReport[] {
-  return [
-    {
-      ...first,
-      status: "problem",
-      problems: ["Delays while we fix a signal problem."],
-    },
-    ...rest,
-  ];
 }
