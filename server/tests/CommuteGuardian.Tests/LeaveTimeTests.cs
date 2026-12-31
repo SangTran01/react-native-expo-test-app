@@ -249,6 +249,37 @@ public sealed class LeaveTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Leaves_out_vehicles_that_turn_back_early()
+    {
+        var commute = await SaveAsync(ToWork with
+        {
+            Lines = [new("ttc-510", "northbound", StopIds: ["100", "150", "160", "200"]), new("ttc-2", "westbound")],
+        });
+        SetFeed(
+            Vehicle("510", ("100", "08:06"), ("150", "08:08")),
+            // Only the last stop is missing, as it can be for a station.
+            Vehicle("510", ("100", "08:03"), ("150", "08:05"), ("160", "08:07")));
+
+        Assert.Equal([At("08:03").UtcDateTime], (await GetArrivalsAsync(commute))!.Times);
+        Assert.Equal("08:03", (await GetLeaveAsync(commute))!.BoardAt);
+    }
+
+    [Fact]
+    public async Task Keeps_vehicles_whose_later_stops_are_too_far_ahead_to_be_listed()
+    {
+        var commute = await SaveAsync(ToWork with
+        {
+            Lines = [new("ttc-510", "northbound", StopIds: ["100", "150", "160", "200"]), new("ttc-2", "westbound")],
+        });
+        var (ends, goesOn) = (_clock.Now.AddMinutes(24), _clock.Now.AddMinutes(26));
+        SetFeed(Vehicle("510", ("100", Toronto(ends))), Vehicle("510", ("100", Toronto(goesOn))));
+
+        Assert.Equal([goesOn.UtcDateTime], (await GetArrivalsAsync(commute))!.Times);
+
+        static string Toronto(DateTimeOffset time) => time.ToOffset(TimeSpan.FromHours(-5)).ToString("HH:mm");
+    }
+
+    [Fact]
     public async Task Ignores_vehicles_that_are_no_use()
     {
         var commute = await SaveAsync();

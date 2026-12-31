@@ -27,16 +27,22 @@ public sealed class LiveTripFeed : IDisposable
     // Some streetcars turn off partway, on a branch or a short trip. A single unknown stop could just be a temporary one.
     private const int MaxOtherStops = 1;
 
+    // The feed lists stops up to about 30 minutes ahead, so a trip whose last one is sooner than this really ends there.
+    private static readonly TimeSpan ListsStopsFor = TimeSpan.FromMinutes(25);
+
+    // The last stop can be missing from the feed, such as a station. Any more, and the vehicle turns back early.
+    private const int MaxMissingStops = 1;
+
     private readonly IHttpClientFactory _clients;
     private readonly Uri _url;
     private readonly TimeProvider _clock;
     private readonly ILogger<LiveTripFeed> _logger;
-    private readonly TimedCache<ILookup<string, TripUpdate>> _trips;
+    private readonly TimedCache<Snapshot> _snapshots;
 
     public LiveTripFeed(IHttpClientFactory clients, IOptions<TtcFeedOptions> options, TimeProvider clock, ILogger<LiveTripFeed> logger)
     {
         (_clients, _url, _clock, _logger) = (clients, options.Value.TripsUrl, clock, logger);
-        _trips = new TimedCache<ILookup<string, TripUpdate>>(ReadEvery, clock, ReadAsync);
+        _snapshots = new TimedCache<Snapshot>(ReadEvery, clock, ReadAsync);
     }
 
     /// <summary>Returns the vehicles due where someone gets on a line, soonest first, or none if live times aren't available.</summary>
@@ -47,30 +53,35 @@ public sealed class LiveTripFeed : IDisposable
             return [];
         }
 
-        var trips = await _trips.GetAsync(cancellationToken);
-        return (trips?[routeId] ?? [])
-            .Select(trip => FindDeparture(trip, line.StopIds))
+        if (await _snapshots.GetAsync(cancellationToken) is not { } snapshot)
+        {
+            return [];
+        }
+
+        return snapshot.Trips[routeId]
+            .Select(trip => FindDeparture(trip, line.StopIds, snapshot.ReadAt + ListsStopsFor))
             .OfType<LiveDeparture>()
             .OrderBy(departure => departure.BoardAt)
             .ToList();
     }
 
-    public void Dispose() => _trips.Dispose();
+    public void Dispose() => _snapshots.Dispose();
 
-    private async Task<ILookup<string, TripUpdate>?> ReadAsync(CancellationToken cancellationToken)
+    private async Task<Snapshot?> ReadAsync(CancellationToken cancellationToken)
     {
         try
         {
             var feed = FeedMessage.Parser.ParseFrom(
                 await _clients.CreateClient(ClientName).GetByteArrayAsync(_url, cancellationToken));
-            return _clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds((long)feed.Header.Timestamp) > MaxAge
+            var readAt = DateTimeOffset.FromUnixTimeSeconds((long)feed.Header.Timestamp);
+            return _clock.GetUtcNow() - readAt > MaxAge
                 ? null
-                : feed.Entity
+                : new Snapshot(readAt.UtcDateTime, feed.Entity
                     .Where(entity => entity.TripUpdate is not null && !entity.IsDeleted)
                     .Select(entity => entity.TripUpdate)
                     .Where(trip => trip.Trip.ScheduleRelationship
                         is not (TripDescriptor.Types.ScheduleRelationship.Canceled or TripDescriptor.Types.ScheduleRelationship.Deleted))
-                    .ToLookup(trip => trip.Trip.RouteId);
+                    .ToLookup(trip => trip.Trip.RouteId));
         }
         catch (Exception exception) when (
             exception is HttpRequestException or InvalidProtocolBufferException or OperationCanceledException
@@ -81,10 +92,13 @@ public sealed class LiveTripFeed : IDisposable
         }
     }
 
-    /// <summary>Returns null if the vehicle doesn't stop there, or then leaves the route.</summary>
-    private static LiveDeparture? FindDeparture(TripUpdate trip, List<string> stopIds)
+    /// <summary>Returns null if the vehicle doesn't stop there, or then leaves the route or turns back too early.</summary>
+    /// <param name="listedUntil">A trip whose last stop is before this ends there. Later ones may go on.</param>
+    private static LiveDeparture? FindDeparture(TripUpdate trip, List<string> stopIds, DateTime listedUntil)
     {
         DateTime? boardAt = null;
+        var lastAt = DateTime.MinValue;
+        var reached = 0;
         var otherStops = 0;
         foreach (var stop in trip.StopTimeUpdate)
         {
@@ -93,6 +107,7 @@ public sealed class LiveTripFeed : IDisposable
                 continue;
             }
 
+            lastAt = time;
             if (boardAt is null && stop.StopId == stopIds[0])
             {
                 boardAt = time;
@@ -101,13 +116,18 @@ public sealed class LiveTripFeed : IDisposable
             {
                 return new LiveDeparture(boardAt.Value, time);
             }
-            else if (boardAt is not null && !stopIds.Contains(stop.StopId) && ++otherStops > MaxOtherStops)
+            else if (boardAt is not null && stopIds.IndexOf(stop.StopId) is var index && index >= 0)
+            {
+                reached = Math.Max(reached, index);
+            }
+            else if (boardAt is not null && ++otherStops > MaxOtherStops)
             {
                 return null;
             }
         }
 
-        return boardAt is null ? null : new LiveDeparture(boardAt.Value, null);
+        var turnsBack = lastAt < listedUntil && stopIds.Count - 1 - reached > MaxMissingStops;
+        return boardAt is null || turnsBack ? null : new LiveDeparture(boardAt.Value, null);
     }
 
     private static DateTime? GetTime(TripUpdate.Types.StopTimeUpdate stop)
@@ -117,4 +137,6 @@ public sealed class LiveTripFeed : IDisposable
             ? null
             : DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
     }
+
+    private sealed record Snapshot(DateTime ReadAt, ILookup<string, TripUpdate> Trips);
 }

@@ -348,11 +348,11 @@ public sealed class GoCommuteTests : IDisposable
         var bytes = Feed(times.Split(' ').Select((time, index) =>
         {
             var trip = new TripUpdate { Trip = new TripDescriptor { TripId = $"{index}", RouteId = "510" } };
-            trip.StopTimeUpdate.Add(new TripUpdate.Types.StopTimeUpdate
+            trip.StopTimeUpdate.AddRange(new[] { "100", "150" }.Select(stop => new TripUpdate.Types.StopTimeUpdate
             {
-                StopId = "100",
+                StopId = stop,
                 Arrival = new TripUpdate.Types.StopTimeEvent { Time = Seconds(time) },
-            });
+            }));
             return trip;
         }));
         _factory.LiveTrips = _ => new HttpResponseMessage { Content = new ByteArrayContent(bytes) };

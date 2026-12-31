@@ -45,7 +45,7 @@ If the trip changes to GO later, the server works out which train can be reached
 
 If it would end after `arriveBy`, `late` says why: `pastUsualTime`, `gap`, `slowRide` or `missedConnection`. `allowsForProblems` is true if there are problems, but the time already allows for all of them: delays and cancelled trains on the first line, and a planned GO train that is only late.
 
-During the same time, and until the trip ends, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway or an LRT line, or without `stopIds`. For GO, `trains` compares them with the timetable and includes cancelled ones. Vehicles that turn off the route before the stop to get off at are left out.
+During the same time, and until the trip ends, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway or an LRT line, or without `stopIds`. For GO, `trains` compares them with the timetable and includes cancelled ones. Vehicles that turn off the route or turn back before the stop to get off at are left out.
 
 A `null` direction means both, and leaving out `stopIds` watches the whole line. `from`, `to` and `via` name the stops to get on and off at and those in between, only to show them. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
