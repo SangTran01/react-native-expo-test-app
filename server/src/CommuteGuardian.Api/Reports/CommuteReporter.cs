@@ -21,7 +21,10 @@ public sealed record LineReport(string Id, string Name, string? Direction, LineS
 /// <summary>When to leave for the trip about to start. Times are Toronto local time, such as "07:45".</summary>
 /// <param name="ArriveAt">When the trip should end, if live times are known.</param>
 /// <param name="BoardAt">When the first streetcar or bus is due, if live times are known.</param>
-public sealed record LeaveReport(string LeaveAt, string? ArriveAt, string? BoardAt);
+/// <param name="Late">Why the trip would end too late, or null if it wouldn't.</param>
+/// <param name="AllowsForProblems">Whether there are problems, but only delays that the live times allow for.</param>
+public sealed record LeaveReport(
+    string LeaveAt, string? ArriveAt, string? BoardAt, LateReport? Late = null, bool AllowsForProblems = false);
 
 /// <summary>When the next streetcars or buses should reach the stop where a commute starts.</summary>
 /// <param name="IsTooEarly">Whether the trip is too far off for these to matter, so they weren't looked up.</param>
@@ -52,7 +55,7 @@ public sealed class CommuteReporter(
             .OrderByDescending(alert => alert.FirstSeenAt)
             .ToListAsync(cancellationToken);
 
-        return new CommuteReport(checkedAt, commute.Lines.Select(line =>
+        var lines = commute.Lines.Select(line =>
         {
             var name = LineCatalog.GetName(line);
             if (!isCurrent || LineCatalog.GetTtcRouteId(line.LineId) is not { } routeId)
@@ -67,7 +70,14 @@ public sealed class CommuteReporter(
                 .ToList();
             var status = problems.Count == 0 ? LineStatus.Ok : LineStatus.Problem;
             return new LineReport(line.LineId, name, line.Direction, status, problems);
-        }).ToList(), await FindLeaveTimeAsync(commute, cancellationToken), await FindArrivalsAsync(commute, cancellationToken));
+        }).ToList();
+        var leave = await FindLeaveTimeAsync(commute, cancellationToken);
+        if (leave?.BoardAt is not null && lines.Any(line => line.Status == LineStatus.Problem))
+        {
+            leave = leave with { AllowsForProblems = AlertRules.AreInLiveTimes(alerts, commute, now) };
+        }
+
+        return new CommuteReport(checkedAt, lines, leave, await FindArrivalsAsync(commute, cancellationToken));
     }
 
     private async Task<ArrivalsReport?> FindArrivalsAsync(Commute commute, CancellationToken cancellationToken)
@@ -78,7 +88,8 @@ public sealed class CommuteReporter(
             return null;
         }
 
-        if (commute.GetTravelDate(clock.GetTorontoNow()) is null)
+        // Until the end of the trip, because people who leave last still have to walk to the stop.
+        if (commute.GetTravelDate(clock.GetTorontoNow(), untilArrival: true) is null)
         {
             return new ArrivalsReport(IsTooEarly: true, []);
         }
@@ -99,7 +110,7 @@ public sealed class CommuteReporter(
         }
 
         var leave = await estimator.EstimateAsync(commute, date, localNow, cancellationToken);
-        return new LeaveReport(Format(leave.LeaveAt)!, Format(leave.ArriveAt), Format(leave.BoardAt));
+        return new LeaveReport(Format(leave.LeaveAt)!, Format(leave.ArriveAt), Format(leave.BoardAt), leave.Late);
     }
 
     private static string? Format(DateTime? time) => time?.ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);

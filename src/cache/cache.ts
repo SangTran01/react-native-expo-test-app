@@ -1,12 +1,12 @@
 import { storage } from "./storage";
 
 // Increase this when a cached type changes, so that old copies are ignored.
-const VERSION = 2;
+const VERSION = 3;
 
-/** Data from the server, and when it was loaded. */
+/** Data, usually from the server, and when it was loaded. */
 export type Cached<T> = { data: T; loadedAt: number };
 
-type Key = "commutes" | "report" | "alerts";
+type Key = "commutes" | "report" | "alerts" | "departure";
 
 /** Returns the last saved copy, or null if there is none that can be used. */
 export function readCache<T>(key: Key): Cached<T> | null {

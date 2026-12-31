@@ -16,12 +16,14 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
         $"{commute.Name} · {(commute.Arrival is { } plan ? $"arrive by {Format(plan.ArriveBy)}" : FormatWindow(commute.LeaveFrom, commute.LeaveUntil))}",
         Describe(commute, problems));
 
-    /// <param name="problems">Known problems. These replace the usual advice, because the TTC rarely says how long they will last.</param>
+    /// <param name="canGiveTime">
+    /// Whether the time to leave allows for the known problems. If not, they replace it, because the TTC rarely says how long they will last.
+    /// </param>
     public static NotificationText ForReminder(
-        Commute commute, LeaveTime leave, List<NotifiedProblem> problems, bool alertsAreCurrent, DateTime localNow)
+        Commute commute, LeaveTime leave, List<NotifiedProblem> problems, bool canGiveTime, bool alertsAreCurrent, DateTime localNow)
     {
         var usually = commute.Arrival is null ? "leave at" : "leave by";
-        if (problems.Count > 0)
+        if (!canGiveTime)
         {
             return new NotificationText(
                 LeaveEarly,
@@ -29,17 +31,32 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
                 Describe(commute, problems));
         }
 
-        var goal = commute.Arrival is not { } plan ? ""
-            : leave.ArriveAt is { } arriveAt && TimeOnly.FromDateTime(arriveAt) > plan.ArriveBy ? $" · arriving about {Format(arriveAt)}"
-            : $" · arrive by {Format(plan.ArriveBy)}";
         var due = leave.BoardAt is { } boardAt
-            ? $"{LineCatalog.GetName(commute.Lines[0])} is due at {Format(boardAt)}. "
+            ? $"{LineCatalog.GetName(commute.Lines[0])} is due at {Format(boardAt)}.{(problems.Count > 0 ? '\n' : ' ')}"
             : "";
+        var icon = problems.Count > 0 ? "⚠️" : "🚶";
         return new NotificationText(
-            leave.LeaveAt <= localNow.AddMinutes(1) ? "🚶 Leave now" : $"🚶 {char.ToUpperInvariant(usually[0])}{usually[1..]} {Format(leave.LeaveAt)}",
-            commute.Name + goal,
-            due + DescribeStatus(commute, alertsAreCurrent));
+            IsNow(leave, localNow) ? $"{icon} Leave now" : $"{icon} {char.ToUpperInvariant(usually[0])}{usually[1..]} {Format(leave.LeaveAt)}",
+            commute.Name + DescribeGoal(commute, leave),
+            due + (problems.Count > 0 ? Describe(commute, problems) : DescribeStatus(commute, alertsAreCurrent)));
     }
+
+    /// <summary>Changes the time to leave that an earlier notification gave.</summary>
+    public static NotificationText ForMove(
+        Commute commute, LeaveTime leave, DateTime before, List<NotifiedProblem> problems, bool alertsAreCurrent, DateTime localNow) => new(
+        IsNow(leave, localNow) ? "🚶 Leave now" : $"🕒 Leave by {Format(leave.LeaveAt)} instead",
+        commute.Name + DescribeGoal(commute, leave),
+        $"{LineCatalog.GetName(commute.Lines[0])} is now due at {Format(leave.BoardAt!.Value)}. Earlier we said to leave by {Format(before)}."
+            + (problems.Count > 0 ? '\n' + Describe(commute, problems)
+                : alertsAreCurrent ? " The TTC hasn’t given a reason."
+                : " Couldn’t check for problems."));
+
+    private static bool IsNow(LeaveTime leave, DateTime localNow) => leave.LeaveAt <= localNow.AddMinutes(1);
+
+    private static string DescribeGoal(Commute commute, LeaveTime leave) =>
+        commute.Arrival is not { } plan ? ""
+        : leave.ArriveAt is { } arriveAt && TimeOnly.FromDateTime(arriveAt) > plan.ArriveBy ? $" · arriving about {Format(arriveAt)}"
+        : $" · arrive by {Format(plan.ArriveBy)}";
 
     private static string DescribeStatus(Commute commute, bool alertsAreCurrent)
     {

@@ -49,7 +49,11 @@ The margins come from 25 minutes of predictions recorded on a weekday afternoon.
 
 Changing the arrival time of a saved commute moves the time to leave by the same amount, because the start isn't stored and so the trip can't be looked up again. Choosing the route again checks the timetable.
 
-The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time.
+The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time. A delay to the first streetcar or bus is the exception, because its live times already allow for that.
+
+After the reminder, the server keeps checking until it's time to leave. If the time moves by at least 2 minutes and that lasts for two checks, it sends the new one. Replaying 40 minutes of rush-hour predictions for the 510, that cut the average wait at the stop from 4.2 to 3.6 minutes, with an update on half of the trips. Reacting faster sent twice as many and helped no more. It was a holiday week, so this needs repeating.
+
+If a trip would be late, Today says why: it's past the usual time to leave, there is a gap, or the first ride is slow. Someone can say they've left, because the app doesn't follow their location.
 
 Today keeps showing a trip planned by when to arrive until that time, so that the transfers are at hand on the way. For other trips nobody knows how long they take, so Today moves on after the latest time to leave.
 

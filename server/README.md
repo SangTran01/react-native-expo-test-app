@@ -41,7 +41,9 @@ Two optional fields say when to leave:
 
 From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
 
-During the same time, and until `leaveUntil`, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway, an LRT line or GO, or without `stopIds`. Vehicles that turn off the route before the stop to get off at are left out.
+If it would end after `arriveBy`, `late` says why: `pastUsualTime`, `gap` or `slowRide`. `allowsForProblems` is true if there are problems, but only delays to the first line, which live times include.
+
+During the same time, and until the trip ends, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway, an LRT line or GO, or without `stopIds`. Vehicles that turn off the route before the stop to get off at are left out.
 
 A `null` direction means both, and leaving out `stopIds` watches the whole line. `from`, `to` and `via` name the stops to get on and off at and those in between, only to show them. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
@@ -64,7 +66,7 @@ Addresses are tidied before the search, because Transitous finds few with abbrev
 | `DELETE /api/push-token` | Turns them off |
 | `POST /api/push-token/test` | Sends a test notification |
 
-After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
+After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems, and another notification whenever live times move the time to leave by 2 minutes or more before then. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
 
 ### Database
 

@@ -2,14 +2,19 @@ import { useState, type PropsWithChildren } from "react";
 import { Text } from "react-native";
 
 import { formatClock } from "@/commutes/format";
-import type { LineReport } from "@/commutes/types";
+import { useCommutes } from "@/commutes/CommutesContext";
+import type { LeaveTime, LineReport } from "@/commutes/types";
 import type { UpcomingCommute } from "@/commutes/upcoming";
+import { toMinutes, toTimeString } from "@/commutes/time";
 import { useReport } from "@/commutes/useReport";
 import { shared } from "@/theme";
 
 import { AnswerCard } from "./AnswerCard";
 import { Button } from "./Button";
 import { TripTimeline } from "./TripTimeline";
+
+// Longer than nearly all gaps between streetcars.
+const MAX_WAIT_MINUTES = 15;
 
 type Props = PropsWithChildren<{
   trip: UpcomingCommute;
@@ -52,15 +57,21 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
   }
 
   const lines = simulating ? simulateDelay(report.lines) : report.lines;
+  // As the server would say about a delay to the first line.
+  const leave =
+    simulating && report.leave?.boardAt
+      ? { ...report.leave, allowsForProblems: true }
+      : report.leave;
   return (
     <>
-      <AnswerCard trip={trip} lines={lines} leave={report.leave} />
+      <AnswerCard trip={trip} lines={lines} leave={leave} />
+      <LeftButton trip={trip} now={now} leave={leave} />
       <Trip>
         <TripTimeline
           lines={lines}
           stops={commute.lines}
-          arrivals={isUnderWay ? null : report.arrivals}
-          boardAt={report.leave?.boardAt}
+          arrivals={mayBeWaiting(trip, now) ? report.arrivals : null}
+          boardAt={isUnderWay ? null : leave?.boardAt}
         />
       </Trip>
       <Text style={shared.note}>
@@ -81,6 +92,57 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
       </Text>
     </>
   );
+}
+
+/** Lets people say they left, around the time to leave, because the app can't know. */
+function LeftButton({
+  trip: { commute, isSoon, leftAt },
+  now,
+  leave,
+}: Pick<Props, "trip" | "now"> & { leave: LeaveTime | null }) {
+  const { setDeparture } = useCommutes();
+  const time = toTimeString(now);
+
+  if (leftAt !== null) {
+    // Later, the trip counts as under way whether they said so or not.
+    return time <= commute.leaveUntil ? (
+      <Button
+        title="I haven’t left yet"
+        variant="plain"
+        onPress={() => setDeparture(null)}
+      />
+    ) : null;
+  }
+
+  const { arrival, leaveFrom, remindMinutes } = commute;
+  const wait = toMinutes(leave?.leaveAt ?? leaveFrom) - toMinutes(time);
+  // Not before the reminder, which would still come.
+  if (!arrival || !isSoon || wait > (remindMinutes ?? 15)) return null;
+  return (
+    <Button
+      title="I’ve left"
+      icon="walk"
+      variant="filled"
+      onPress={() =>
+        setDeparture({
+          commuteId: commute.id,
+          leaveFrom,
+          leftAt: Date.now(),
+          endsAt: leave?.arriveAt ?? arrival.arriveBy,
+        })
+      }
+    />
+  );
+}
+
+/** Whether someone could still be on the way to the first stop, or waiting there. */
+function mayBeWaiting(
+  { commute, isUnderWay, leftAt }: UpcomingCommute,
+  now: Date,
+): boolean {
+  if (!isUnderWay) return true;
+  const minutes = (commute.arrival?.walkMinutes ?? 0) + MAX_WAIT_MINUTES;
+  return leftAt !== null && now.getTime() < leftAt + minutes * 60_000;
 }
 
 function Trip({ children }: PropsWithChildren) {

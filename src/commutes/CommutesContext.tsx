@@ -13,7 +13,7 @@ import * as api from "@/api/commutesApi";
 import { readCache, writeCache } from "@/cache/cache";
 
 import type { Commute, NewCommute } from "./types";
-import { findUpcoming, type UpcomingCommute } from "./upcoming";
+import { findUpcoming, type Departure, type UpcomingCommute } from "./upcoming";
 
 type CommutesContextValue = {
   /** Whether there are commutes to show, which may be a copy from last time. */
@@ -26,6 +26,8 @@ type CommutesContextValue = {
   now: Date;
   /** The commutes being watched, soonest first. */
   upcoming: UpcomingCommute[];
+  /** Records that someone left for a trip, or null to take that back. Kept only on this phone. */
+  setDeparture: (departure: Departure | null) => void;
   // These save to the server and reject if that fails.
   addCommute: (commute: NewCommute) => Promise<void>;
   updateCommute: (commute: Commute) => Promise<void>;
@@ -41,6 +43,9 @@ export function CommutesProvider({ children }: PropsWithChildren) {
   // Null until there is something to show.
   const [saved, setSaved] = useState(
     () => readCache<Commute[]>("commutes")?.data ?? null,
+  );
+  const [departure, setDeparture] = useState(
+    () => readCache<Departure | null>("departure")?.data ?? null,
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -142,7 +147,11 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         reload,
         commutes,
         now,
-        upcoming: findUpcoming(commutes, now),
+        upcoming: findUpcoming(commutes, now, departure),
+        setDeparture: (departure) => {
+          setDeparture(departure);
+          writeCache("departure", { data: departure, loadedAt: Date.now() });
+        },
         addCommute,
         updateCommute,
         setEnabled,

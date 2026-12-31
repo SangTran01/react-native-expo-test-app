@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { formatDay, formatTime, formatWindow } from "@/commutes/format";
 import { formatLine } from "@/commutes/lines";
-import type { LeaveTime, LineReport } from "@/commutes/types";
+import type { Commute, LeaveTime, LineReport } from "@/commutes/types";
 import type { UpcomingCommute } from "@/commutes/upcoming";
 import { colors } from "@/theme";
 
@@ -101,32 +101,41 @@ function getAnswer(
   const problems = lines.filter((line) => line.status === "problem");
   const unavailable = lines.filter((line) => line.status === "unavailable");
 
+  const leaveBy = `Leave by ${formatTime(leave?.leaveAt ?? commute.leaveFrom)}`;
+  const late = isSoon ? describeLate(commute, leave) : null;
   if (problems.length > 0) {
-    return {
+    const affected = `Affected: ${problems.map(formatLine).join(", ")}`;
+    const usual = `You usually leave by ${formatTime(commute.leaveFrom)}.`;
+    const base = {
       color: colors.problem,
       dark: colors.problemDark,
       icon: "problem",
-      answer: isSoon ? "Consider leaving early" : "Problems right now",
-      detail: `Affected: ${problems.map(formatLine).join(", ")}${
-        isSoon && commute.arrival
-          ? `. You usually leave by ${formatTime(commute.leaveFrom)}.`
-          : ""
-      }`,
+    } as const;
+    if (!isSoon) {
+      return { ...base, answer: "Problems right now", detail: affected };
+    }
+    // Live times already include a delay to the first line, so leaving early would only mean waiting.
+    if (leave?.allowsForProblems) {
+      const detail = late ? `${affected}. ${late}` : affected;
+      return { ...base, answer: leaveBy, detail };
+    }
+    if (leave?.late?.reason === "pastUsualTime") {
+      const detail = `${affected}. ${late}`;
+      return { ...base, answer: "Leave as soon as you can", detail };
+    }
+    return {
+      ...base,
+      answer: "Consider leaving early",
+      detail: commute.arrival ? `${affected}. ${usual}` : affected,
     };
   }
-  const leaveBy = `Leave by ${formatTime(leave?.leaveAt ?? commute.leaveFrom)}`;
-  if (
-    isSoon &&
-    commute.arrival &&
-    leave?.arriveAt &&
-    leave.arriveAt > commute.arrival.arriveBy
-  ) {
+  if (late) {
     return {
       color: colors.problem,
       dark: colors.problemDark,
       icon: "clock",
       answer: leaveBy,
-      detail: `You may be late, arriving about ${formatTime(leave.arriveAt)}`,
+      detail: late,
     };
   }
   if (unavailable.length > 0) {
@@ -172,6 +181,26 @@ function getAnswer(
       ? "No problems found"
       : "Check again closer to when you leave",
   };
+}
+
+/** Says when the trip would end and why that is too late. Returns null if it isn't. */
+function describeLate(
+  { arrival, leaveFrom, lines }: Commute,
+  leave: LeaveTime | null,
+): string | null {
+  if (!arrival || !leave?.arriveAt || leave.arriveAt <= arrival.arriveBy) {
+    return null;
+  }
+  const { late, arriveAt, boardAt } = leave;
+  const line = lines[0].name;
+  const reasons = {
+    pastUsualTime: `It’s past your usual time to leave, ${formatTime(leaveFrom)}.`,
+    gap:
+      boardAt && `The next ${line} you can catch is at ${formatTime(boardAt)}.`,
+    slowRide: `${line} is slow right now: ${late?.rideMinutes} min instead of ${arrival.rideMinutes}.`,
+  };
+  const reason = late && reasons[late.reason];
+  return `You may be late, arriving about ${formatTime(arriveAt)}.${reason ? ` ${reason}` : ""}`;
 }
 
 const styles = StyleSheet.create({

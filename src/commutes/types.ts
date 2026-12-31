@@ -58,6 +58,14 @@ export type LeaveTime = {
   arriveAt: string | null;
   /** When the first streetcar or bus is due. Null unless live times are known. */
   boardAt: string | null;
+  /** Why the trip would end too late. Null if it wouldn't. */
+  late: {
+    reason: "pastUsualTime" | "gap" | "slowRide";
+    /** How long the first ride takes now, if that is the reason. */
+    rideMinutes: number | null;
+  } | null;
+  /** Whether there are problems, but only delays that the live times allow for. */
+  allowsForProblems: boolean;
 };
 
 /** When the next streetcars or buses reach the stop where a commute starts. */

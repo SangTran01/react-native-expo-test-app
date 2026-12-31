@@ -16,6 +16,11 @@ public sealed class CommuteNotifier(
     // If the server was down when a reminder was due, it is still worth sending for this long.
     private static readonly TimeSpan MaxReminderDelay = TimeSpan.FromMinutes(10);
 
+    // Predictions change all the time. Replaying 40 minutes of them for the 510, these limits led to the
+    // shortest waits, with an update on half of the trips. Reacting sooner sent twice as many and was no better.
+    private static readonly TimeSpan MinMove = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan MinMoveAge = TimeSpan.FromSeconds(45);
+
     // Expo asks for 15 minutes before looking for a receipt, and keeps receipts for a day.
     private static readonly TimeSpan ReceiptDelay = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReceiptLifetime = TimeSpan.FromDays(1);
@@ -65,19 +70,58 @@ public sealed class CommuteNotifier(
                     && (notification.LeaveFrom == null || notification.LeaveFrom == commute.LeaveFrom))
                 .ToListAsync(cancellationToken);
 
+            // With a problem that live times don't allow for, no time to leave can be relied on.
+            var canGiveTime = AlertRules.AreInLiveTimes(alerts, commute, now);
+            var last = sent.Where(notification => notification.LeaveAt is not null).MaxBy(notification => notification.SentAt);
+            var toldLeaveAt = last?.LeaveAt is { } leaveAt ? TorontoTime.FromUtc(leaveAt) : date.ToDateTime(commute.LeaveFrom);
+            var hasLeft = localNow >= toldLeaveAt;
             if (!sent.Any(notification => notification.IsReminder)
                 && await FindDueReminderAsync(commute, date, localNow, cancellationToken) is { } leave)
             {
-                var text = NotificationText.ForReminder(commute, leave, problems, alertsAreCurrent, localNow);
-                await SendAsync(commute, device, date, problems, text, isReminder: true, localNow, cancellationToken);
+                canGiveTime &= problems.Count == 0 || leave.IsLive;
+                var text = NotificationText.ForReminder(commute, leave, problems, canGiveTime, alertsAreCurrent, localNow);
+                await SendAsync(
+                    commute, device, date, problems, text, isReminder: true, canGiveTime ? leave.LeaveAt : null, localNow, cancellationToken);
             }
             else if (HasNews(problems, sent))
             {
-                var hasStarted = localNow >= date.ToDateTime(commute.LeaveFrom);
-                var text = NotificationText.ForProblems(commute, problems, hasStarted);
-                await SendAsync(commute, device, date, problems, text, isReminder: false, localNow, cancellationToken);
+                var newTime = canGiveTime && !hasLeft ? await estimator.EstimateAsync(commute, date, localNow, cancellationToken) : null;
+                newTime = newTime?.IsLive == true ? newTime : null;
+                var text = newTime is null
+                    ? NotificationText.ForProblems(commute, problems, hasLeft)
+                    : NotificationText.ForReminder(commute, newTime, problems, canGiveTime, alertsAreCurrent, localNow);
+                await SendAsync(commute, device, date, problems, text, isReminder: false, newTime?.LeaveAt, localNow, cancellationToken);
+            }
+            else if (canGiveTime && last is not null && !hasLeft
+                && await FindMovedTimeAsync(commute, date, last, toldLeaveAt, localNow, cancellationToken) is { } moved)
+            {
+                var text = NotificationText.ForMove(commute, moved, toldLeaveAt, problems, alertsAreCurrent, localNow);
+                await SendAsync(commute, device, date, problems, text, isReminder: true, moved.LeaveAt, localNow, cancellationToken);
             }
         }
+    }
+
+    /// <summary>Returns the new time to leave if the one people were told last has been wrong for a while.</summary>
+    private async Task<LeaveTime?> FindMovedTimeAsync(
+        Commute commute, DateOnly date, SentNotification last, DateTime toldLeaveAt, DateTime localNow, CancellationToken cancellationToken)
+    {
+        var leave = await estimator.EstimateAsync(commute, date, localNow, cancellationToken);
+        var hasMoved = leave.IsLive && (leave.LeaveAt - toldLeaveAt).Duration() >= MinMove;
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (hasMoved && now - last.MovedSince >= MinMoveAge)
+        {
+            return leave;
+        }
+
+        if (hasMoved != last.MovedSince is not null)
+        {
+            DateTime? movedSince = hasMoved ? now : null;
+            await db.SentNotifications
+                .Where(notification => notification.Id == last.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(notification => notification.MovedSince, movedSince), cancellationToken);
+        }
+
+        return null;
     }
 
     private async Task<LeaveTime?> FindDueReminderAsync(
@@ -122,11 +166,11 @@ public sealed class CommuteNotifier(
 
     private async Task SendAsync(
         Commute commute, PushDevice device, DateOnly date, List<NotifiedProblem> problems, NotificationText text,
-        bool isReminder, DateTime localNow, CancellationToken cancellationToken)
+        bool isReminder, DateTime? leaveAt, DateTime localNow, CancellationToken cancellationToken)
     {
         var sentAt = clock.GetUtcNow().UtcDateTime;
         // Advice about leaving is no use later, but a problem still is.
-        var isAboutLeaving = isReminder || localNow < date.ToDateTime(commute.LeaveFrom);
+        var isAboutLeaving = isReminder || leaveAt is not null || localNow < date.ToDateTime(commute.LeaveFrom);
         var usefulUntil = isAboutLeaving ? commute.LeaveUntil : commute.EndsAt;
         var secondsLeft = (int)(date.ToDateTime(usefulUntil) - localNow).TotalSeconds;
         var message = new PushMessage(
@@ -166,6 +210,7 @@ public sealed class CommuteNotifier(
             LeaveFrom = commute.LeaveFrom,
             SentAt = sentAt,
             IsReminder = isReminder,
+            LeaveAt = leaveAt is { } time ? TorontoTime.ToUtc(time) : null,
             Title = text.Title,
             Body = text.Body,
             Problems = problems,
