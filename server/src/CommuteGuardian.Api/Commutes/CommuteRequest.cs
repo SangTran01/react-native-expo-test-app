@@ -187,9 +187,13 @@ public sealed partial record CommuteRequest(
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,20}\z")]
     private static partial Regex StopId();
 
-    private static bool TryParseTime(string? value, out TimeOnly time) =>
+    internal static bool TryParseTime(string? value, out TimeOnly time) =>
         TimeOnly.TryParseExact(value, CommuteResponse.TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
 }
+
+/// <param name="ArriveAt">When the trip should end, such as "08:45", or null if that isn't known.</param>
+/// <param name="LeftAt">When they left, or null for now. It is earlier if the phone was offline.</param>
+public sealed record DepartureRequest(string? ArriveAt, DateTimeOffset? LeftAt = null);
 
 /// <summary>A request that has passed validation.</summary>
 public sealed record CommuteDetails(

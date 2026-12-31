@@ -9,7 +9,7 @@ namespace CommuteGuardian.Api.Trips;
 /// <param name="BoardAt">When a vehicle should reach the stop to get on at, in UTC.</param>
 /// <param name="AlightAt">When it should reach the stop to get off at, or null if the feed doesn't say.</param>
 /// <param name="BeThereAt">When to be at the stop, if that is before <paramref name="BoardAt"/> in case it makes up time.</param>
-public sealed record LiveDeparture(DateTime BoardAt, DateTime? AlightAt, DateTime? BeThereAt = null);
+public sealed record LiveDeparture(string TripId, DateTime BoardAt, DateTime? AlightAt, DateTime? BeThereAt = null);
 
 /// <summary>
 /// Reads when TTC streetcars and buses should reach their stops. The feed is large, so it is read only
@@ -114,7 +114,7 @@ public sealed class LiveTripFeed : IDisposable
             }
             else if (boardAt is not null && stop.StopId == stopIds[^1])
             {
-                return new LiveDeparture(boardAt.Value, time);
+                return new LiveDeparture(trip.Trip.TripId, boardAt.Value, time);
             }
             else if (boardAt is not null && stopIds.IndexOf(stop.StopId) is var index && index >= 0)
             {
@@ -127,7 +127,7 @@ public sealed class LiveTripFeed : IDisposable
         }
 
         var turnsBack = lastAt < listedUntil && stopIds.Count - 1 - reached > MaxMissingStops;
-        return boardAt is null || turnsBack ? null : new LiveDeparture(boardAt.Value, null);
+        return boardAt is null || turnsBack ? null : new LiveDeparture(trip.Trip.TripId, boardAt.Value, null);
     }
 
     private static DateTime? GetTime(TripUpdate.Types.StopTimeUpdate stop)

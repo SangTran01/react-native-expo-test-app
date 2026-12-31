@@ -191,6 +191,9 @@ namespace CommuteGuardian.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("ArriveAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -316,7 +319,43 @@ namespace CommuteGuardian.Api.Data.Migrations
                             b1.Navigation("Ride");
                         });
 
+                    b.OwnsOne("CommuteGuardian.Api.Commutes.Departure", "Departure", b1 =>
+                        {
+                            b1.Property<Guid>("CommuteId");
+
+                            b1.Property<TimeOnly?>("ArriveAt");
+
+                            b1.Property<DateOnly>("Date");
+
+                            b1.Property<DateTime?>("DueAt");
+
+                            b1.Property<bool>("HasBoarded");
+
+                            b1.Property<DateTime>("LeftAt");
+
+                            b1.Property<DateTime?>("ToldArriveAt");
+
+                            b1.Property<DateTime?>("ToldDueAt");
+
+                            b1.Property<string>("TripId");
+
+                            b1.Property<DateTime?>("WrongSince");
+
+                            b1.HasKey("CommuteId");
+
+                            b1.ToTable("Commutes");
+
+                            b1
+                                .ToJson("Departure")
+                                .HasColumnType("TEXT");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CommuteId");
+                        });
+
                     b.Navigation("Arrival");
+
+                    b.Navigation("Departure");
 
                     b.Navigation("Lines");
                 });

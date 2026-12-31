@@ -99,7 +99,11 @@ function Problem({
       />
       {isOpen && (
         <View style={styles.updates}>
-          <Text style={styles.heading}>What {problem.agency} said</Text>
+          <Text style={styles.heading}>
+            {problem.isFromLiveTimes
+              ? `From ${problem.agency}’s live times`
+              : `What ${problem.agency} said`}
+          </Text>
           {problem.updates.map((update) => (
             <View key={update.at} style={styles.update}>
               <Text style={styles.time}>

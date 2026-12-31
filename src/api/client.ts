@@ -3,7 +3,24 @@ import { getDeviceSecret } from "./deviceSecret";
 const TIMEOUT_MS = 20_000;
 
 /** The server was reached but didn't accept the request. */
-class ServerError extends Error {}
+class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether the server refused because something is going on already. */
+export function isConflict(error: unknown): boolean {
+  return error instanceof ServerError && error.status === 409;
+}
+
+/** Whether sending the same request again could work. */
+export function canRetry(error: unknown): boolean {
+  return !(error instanceof ServerError) || error.status >= 500;
+}
 
 /** Says what to do about an error from the server or from reaching it. */
 export function explainError(error: unknown): string {
@@ -35,7 +52,10 @@ export async function send(
       },
     );
     if (!response.ok) {
-      throw new ServerError(`${method} ${path} failed: ${response.status}`);
+      throw new ServerError(
+        `${method} ${path} failed: ${response.status}`,
+        response.status,
+      );
     }
     return response;
   } finally {

@@ -53,6 +53,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Database", _keepAlive.ConnectionString);
         // Also keeps a key on the developer's own computer out of the tests.
         builder.UseSetting("GoTransit:ApiKey", Go is null ? "" : "test-key");
+        builder.UseSetting("Demo:Pause", "00:00:00.01");
         builder.ConfigureTestServices(services =>
         {
             services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService)));

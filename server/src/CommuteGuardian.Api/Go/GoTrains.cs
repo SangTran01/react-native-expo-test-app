@@ -8,10 +8,12 @@ namespace CommuteGuardian.Api.Go;
 
 /// <summary>A GO train or bus between two stops. All times are in UTC.</summary>
 /// <param name="BoardAt">When it should leave the first stop: the live time if there is one, or else the timetable's.</param>
-/// <param name="IsLive">Whether GO is tracking it. It starts to about 30 minutes before the trip begins.</param>
+/// <param name="IsLive">Whether GO is tracking it and it hasn't left the first stop. GO starts to about 30 minutes before the trip begins.</param>
 /// <param name="IsCancelled">Whether it doesn't run, or skips one of the two stops.</param>
+/// <param name="HasArrived">Whether it has been at both stops.</param>
 public sealed record GoTrain(
-    string Number, DateTime ScheduledAt, DateTime BoardAt, DateTime AlightAt, bool IsLive, bool IsCancelled)
+    string Number, DateTime ScheduledAt, DateTime BoardAt, DateTime ScheduledAlightAt, DateTime AlightAt,
+    bool IsLive, bool IsCancelled, bool HasArrived = false)
 {
     // On 2026-12-31, trains that were 3 minutes late made up more than 2 of them within 20 minutes.
     private static readonly TimeSpan MaxCatchUp = TimeSpan.FromMinutes(5);
@@ -19,7 +21,8 @@ public sealed record GoTrain(
     /// <summary>When to be there. A late train can make up time, and missing one can cost an hour.</summary>
     public DateTime BeThereAt => BoardAt - MaxCatchUp > ScheduledAt ? BoardAt - MaxCatchUp : ScheduledAt;
 
-    public int MinutesLate => (int)(BoardAt - ScheduledAt).TotalMinutes;
+    /// <summary>How late it is at the first stop, or at the second one after that.</summary>
+    public int MinutesLate => (int)(IsLive ? BoardAt - ScheduledAt : AlightAt - ScheduledAlightAt).TotalMinutes;
 }
 
 /// <summary>What GO says right now about the trips under way and those that aren't running as planned.</summary>
@@ -117,7 +120,7 @@ public sealed class GoTrains : IDisposable
 
     private static GoTrain Overlay(GoTimetableTrip trip, TripUpdate? update, string from, string to)
     {
-        var train = new GoTrain(trip.Number, trip.BoardAt, trip.BoardAt, trip.AlightAt, IsLive: false, IsCancelled: false);
+        var train = new GoTrain(trip.Number, trip.BoardAt, trip.BoardAt, trip.AlightAt, trip.AlightAt, IsLive: false, IsCancelled: false);
         if (update is null)
         {
             return train;
@@ -132,7 +135,9 @@ public sealed class GoTrains : IDisposable
         if (FindStop(update, from) is not { } board)
         {
             // Stops are removed once they have been passed.
-            return alight is null ? train : train with { BoardAt = Earlier(trip.BoardAt, alight.Value.Time), AlightAt = alight.Value.Time };
+            return alight is null
+                ? train with { HasArrived = true }
+                : train with { BoardAt = Earlier(trip.BoardAt, alight.Value.Time), AlightAt = alight.Value.Time };
         }
 
         // Trains don't leave before the time in the timetable.
@@ -147,7 +152,7 @@ public sealed class GoTrains : IDisposable
     private static GoTrain? FromLive(TripUpdate update, string from, string to) =>
         FindStop(update, from) is { } board && FindStop(update, to) is { } alight && board.Time < alight.Time
             ? new GoTrain(
-                GetNumber(update), board.Time - board.Delay, Later(board.Time, board.Time - board.Delay), alight.Time,
+                GetNumber(update), board.Time - board.Delay, Later(board.Time, board.Time - board.Delay), alight.Time - alight.Delay, alight.Time,
                 IsLive: true, IsCancelled(update, from, to))
             : null;
 

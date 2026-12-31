@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
+using CommuteGuardian.Api.Data;
 using TransitRealtime;
 
 namespace CommuteGuardian.Api.Go;
@@ -29,6 +30,9 @@ public static partial class GoAlerts
 
     // The service day continues after midnight.
     private static readonly TimeSpan DayStart = TimeSpan.FromHours(3);
+
+    /// <summary>Whether an alert was worked out from the live data, and so isn't in GO's own words.</summary>
+    public static bool IsFromLiveData(AlertRecord alert) => alert.SourceId.StartsWith(TripPrefix, StringComparison.Ordinal);
 
     public static TransitAlert FromMessage(GoMessage message)
     {

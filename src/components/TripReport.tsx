@@ -1,4 +1,9 @@
-import { useState, type PropsWithChildren } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  type PropsWithChildren,
+} from "react";
 import { Text } from "react-native";
 
 import { formatClock } from "@/commutes/format";
@@ -13,6 +18,7 @@ import { shared } from "@/theme";
 import { AnswerCard } from "./AnswerCard";
 import { Button } from "./Button";
 import { DataCredit } from "./DataCredit";
+import { DemoButton } from "./DemoButton";
 import { TripTimeline } from "./TripTimeline";
 
 // Longer than nearly all gaps between streetcars, and between GO trains that run every half hour.
@@ -27,10 +33,31 @@ type Props = PropsWithChildren<{
 }>;
 
 /** How a commute is running, and each part of the trip. Children go below that. */
-export function TripReport({ trip, now, isSaved = false, children }: Props) {
-  const { commute, isUnderWay } = trip;
-  const { report, last, error, retry } = useReport(commute, now, isSaved);
+export function TripReport({
+  trip: upcoming,
+  now,
+  isSaved = false,
+  children,
+}: Props) {
+  const { commute } = upcoming;
+  const { moveArrival, departureVersion } = useCommutes();
+  const { report, last, error, retry } = useReport(
+    commute,
+    now,
+    isSaved,
+    departureVersion,
+  );
+  const trip = keepWaiting(upcoming, report?.leave ?? null);
+  const { isUnderWay } = trip;
   const [simulating, setSimulating] = useState(false);
+
+  const onTheWay = trip.leftAt === null ? null : (report?.onTheWay ?? null);
+  const arriveAt = onTheWay?.arriveAt;
+  const onArrivalMoved = useEffectEvent(moveArrival);
+  // The trip has to stay on the screen until they arrive.
+  useEffect(() => {
+    if (arriveAt) onArrivalMoved(arriveAt);
+  }, [arriveAt]);
 
   if (!report) {
     const checkedAt = last && formatClock(new Date(last.loadedAt));
@@ -66,17 +93,21 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
     simulating && report.leave?.boardAt
       ? { ...report.leave, allowsForProblems: true }
       : report.leave;
+  const isWaiting = onTheWay
+    ? onTheWay.boardAt !== null
+    : mayBeWaiting(trip, now);
   return (
     <>
-      <AnswerCard trip={trip} lines={lines} leave={leave} />
+      <AnswerCard trip={trip} lines={lines} leave={leave} onTheWay={onTheWay} />
       <LeftButton trip={trip} now={now} leave={leave} />
       <Trip>
         <TripTimeline
           lines={lines}
           stops={commute.lines}
           leaveFrom={commute.arrival && commute.leaveFrom}
-          arrivals={mayBeWaiting(trip, now) ? report.arrivals : null}
-          boardAt={isUnderWay ? null : leave?.boardAt}
+          arrivals={isWaiting ? report.arrivals : null}
+          boardAt={(isUnderWay ? onTheWay : leave)?.boardAt}
+          late={(isUnderWay ? onTheWay : leave)?.late}
         />
       </Trip>
       <Text style={shared.note}>
@@ -91,6 +122,7 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
         title={simulating ? "Back to live status" : "Simulate a delay"}
         onPress={() => setSimulating(!simulating)}
       />
+      <DemoButton commuteId={commute.id} />
       <DataCredit />
     </>
   );
@@ -106,8 +138,7 @@ function LeftButton({
   const time = toTimeString(now);
 
   if (leftAt !== null) {
-    // Later, the trip counts as under way whether they said so or not.
-    return time <= commute.leaveUntil ? (
+    return time <= (commute.arrival?.arriveBy ?? commute.leaveUntil) ? (
       <Button
         title="I haven’t left yet"
         variant="plain"
@@ -117,7 +148,10 @@ function LeftButton({
   }
 
   const { arrival, leaveFrom, remindMinutes } = commute;
-  const wait = toMinutes(leave?.leaveAt ?? leaveFrom) - toMinutes(time);
+  // The time to leave moves on once it has passed, but they may have left for the earlier one.
+  const leaveAt =
+    leave && leave.leaveAt < leaveFrom ? leave.leaveAt : leaveFrom;
+  const wait = toMinutes(leaveAt) - toMinutes(time);
   // Not before the reminder, which would still come.
   if (!arrival || !isSoon || wait > (remindMinutes ?? 15)) return null;
   return (
@@ -135,6 +169,19 @@ function LeftButton({
       }
     />
   );
+}
+
+/**
+ * After the latest time to leave, people are most likely on their way. But as long as they haven't said so
+ * and there is another time to leave, keep showing it.
+ */
+function keepWaiting(
+  trip: UpcomingCommute,
+  leave: LeaveTime | null,
+): UpcomingCommute {
+  return trip.isUnderWay && trip.leftAt === null && leave?.arriveAt
+    ? { ...trip, isUnderWay: false, isSoon: true }
+    : trip;
 }
 
 /** Whether someone could still be on the way to the first stop, or waiting there. */

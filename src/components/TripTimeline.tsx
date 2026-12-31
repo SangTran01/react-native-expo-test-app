@@ -1,9 +1,20 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import { capitalize, formatTime } from "@/commutes/format";
-import { formatBoarding, getLineIcon, hasLiveData } from "@/commutes/lines";
+import {
+  formatBoarding,
+  formatLateness,
+  getLineIcon,
+  hasLiveData,
+  isALittleLate,
+} from "@/commutes/lines";
 import { addMinutes } from "@/commutes/time";
-import type { Arrivals, CommuteLine, LineReport } from "@/commutes/types";
+import type {
+  Arrivals,
+  CommuteLine,
+  LeaveTime,
+  LineReport,
+} from "@/commutes/types";
 import { colors, shared } from "@/theme";
 
 import { Badge } from "./Badge";
@@ -24,6 +35,8 @@ type Props = {
   arrivals?: Arrivals | null;
   /** When the one to catch is due, for a trip planned to arrive on time. */
   boardAt?: string | null;
+  /** Why the trip would end too late, if people haven't left yet. */
+  late?: LeaveTime["late"];
 };
 
 /** The trip from first line to last stop, with what's wrong on the way. */
@@ -34,6 +47,7 @@ export function TripTimeline({
   leaveFrom,
   arrivals,
   boardAt,
+  late,
 }: Props) {
   const destination = stops.at(-1)?.to;
   return (
@@ -43,14 +57,18 @@ export function TripTimeline({
         const boarding = formatBoarding(line);
         const report = lines?.find((item) => item.id === line.id);
         const hasProblem = report?.status === "problem";
+        const isLate = hasProblem && isALittleLate(report);
+        const tint = isLate ? colors.late : colors.problem;
+        const softTint = isLate ? colors.lateSoft : colors.problemSoft;
+        const nextAt = late?.connectionLine === line.name && late.connectionAt;
         const isBoardingKnown = index === 0 && !!boardAt;
         return (
           <View key={line.id} style={styles.step}>
             <View style={styles.rail}>
               <IconCircle
                 name={getLineIcon(line)}
-                color={hasProblem ? colors.problem : colors.accent}
-                background={hasProblem ? colors.problemSoft : colors.accentSoft}
+                color={hasProblem ? tint : colors.accent}
+                background={hasProblem ? softTint : colors.accentSoft}
               />
               {!isLast && <View style={styles.connector} />}
             </View>
@@ -81,6 +99,11 @@ export function TripTimeline({
                     )}
                   </Text>
                 )}
+                {index > 0 && nextAt && (
+                  <Text style={styles.detail}>
+                    Next one you can catch: {formatTime(nextAt)}
+                  </Text>
+                )}
                 {index === 0 && arrivals && <NextArrivals {...arrivals} />}
                 {index === 0 && boardAt && (
                   <Text style={styles.detail}>
@@ -88,7 +111,10 @@ export function TripTimeline({
                   </Text>
                 )}
                 {report?.problems.map((problem) => (
-                  <Text key={problem} style={styles.problem}>
+                  <Text
+                    key={problem}
+                    style={[styles.problem, { backgroundColor: softTint }]}
+                  >
                     {problem}
                   </Text>
                 ))}
@@ -121,6 +147,9 @@ function getStatus(line: LineReport, checkedAt?: string) {
   if (checkedAt && line.status !== "unavailable") {
     const status = line.status === "problem" ? "Problem" : "No problems";
     return { label: `${status} at ${checkedAt}`, tone: "unknown" } as const;
+  }
+  if (isALittleLate(line)) {
+    return { label: formatLateness(line.minutesLate), tone: "late" } as const;
   }
   if (line.status === "problem") {
     return { label: "Problem", tone: "problem" } as const;
@@ -169,6 +198,5 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     color: colors.text,
-    backgroundColor: colors.problemSoft,
   },
 });

@@ -22,6 +22,8 @@ public static class CommuteEndpoints
         commutes.MapGet("{id:guid}/report", ReportAsync);
         commutes.MapPut("{id:guid}", ReplaceAsync);
         commutes.MapDelete("{id:guid}", DeleteAsync);
+        commutes.MapPut("{id:guid}/departure", LeaveAsync);
+        commutes.MapDelete("{id:guid}/departure", UndoLeaveAsync);
     }
 
     private static async Task<IResult> ListAsync(
@@ -95,6 +97,12 @@ public static class CommuteEndpoints
             return Results.NotFound();
         }
 
+        if (commute.LeaveFrom != details.LeaveFrom)
+        {
+            // Leaving at another time makes it another trip.
+            commute.Departure = null;
+        }
+
         commute.Name = details.Name;
         commute.Lines = details.Lines;
         commute.Days = details.Days;
@@ -115,5 +123,61 @@ public static class CommuteEndpoints
             .Where(commute => commute.Id == id && commute.DeviceHash == deviceHash)
             .ExecuteDeleteAsync(cancellationToken);
         return deleted == 0 ? Results.NotFound() : Results.NoContent();
+    }
+
+    /// <summary>Records that people left, so that they are no longer told when to leave.</summary>
+    private static async Task<IResult> LeaveAsync(
+        Guid id, DepartureRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        TimeOnly? arriveAt = null;
+        if (request.ArriveAt is not null)
+        {
+            if (!CommuteRequest.TryParseTime(request.ArriveAt, out var time))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["arriveAt"] = ["Enter a time such as 08:15."] });
+            }
+
+            arriveAt = time;
+        }
+
+        var deviceHash = user.GetDeviceHash();
+        var commute = await db.Commutes.SingleOrDefaultAsync(
+            item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
+        if (commute is null)
+        {
+            return Results.NotFound();
+        }
+
+        // Without a trip about now there is nothing to stop, for example if the phone was offline until it was over.
+        if (commute.GetTravelDate(clock.GetTorontoNow(), untilArrival: true) is { } date)
+        {
+            var now = clock.GetUtcNow();
+            commute.Departure = new Departure
+            {
+                Date = date,
+                LeftAt = (request.LeftAt < now ? request.LeftAt.Value : now).UtcDateTime,
+                ArriveAt = arriveAt,
+                ToldArriveAt = arriveAt is { } told ? TorontoTime.ToUtc(date.ToDateTime(told)) : null,
+            };
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> UndoLeaveAsync(
+        Guid id, ClaimsPrincipal user, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var deviceHash = user.GetDeviceHash();
+        var commute = await db.Commutes.SingleOrDefaultAsync(
+            item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
+        if (commute is null)
+        {
+            return Results.NotFound();
+        }
+
+        commute.Departure = null;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
     }
 }

@@ -7,6 +7,7 @@ import { Icon, type IconName } from "./Icon";
 const tones = {
   ok: { color: colors.ok, background: colors.accentSoft },
   problem: { color: colors.problem, background: colors.problemSoft },
+  late: { color: colors.late, background: colors.lateSoft },
   unknown: { color: colors.unknown, background: colors.unknownSoft },
   highlight: { color: colors.okDark, background: colors.highlight },
 };

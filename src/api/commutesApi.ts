@@ -25,6 +25,22 @@ export async function getReport(id: string): Promise<CommuteReport> {
   return response.json();
 }
 
+/** Says that someone left for a trip, so that they aren't told when to leave any more. */
+export async function saveDeparture(
+  id: string,
+  arriveAt: string,
+  leftAt: number,
+): Promise<void> {
+  await send("PUT", `/commutes/${id}/departure`, {
+    arriveAt,
+    leftAt: new Date(leftAt).toISOString(),
+  });
+}
+
+export async function deleteDeparture(id: string): Promise<void> {
+  await send("DELETE", `/commutes/${id}/departure`);
+}
+
 export async function deleteCommute(id: string): Promise<void> {
   await send("DELETE", `/commutes/${id}`);
 }

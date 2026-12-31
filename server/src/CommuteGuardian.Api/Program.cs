@@ -72,6 +72,8 @@ builder.Services.AddScoped<AlertRecorder>();
 builder.Services.AddScoped<ProblemFinder>();
 builder.Services.AddScoped<CommuteReporter>();
 builder.Services.AddScoped<LeaveTimeEstimator>();
+builder.Services.AddScoped<WaitTracker>();
+builder.Services.AddSingleton<DemoSender>();
 builder.Services.AddHostedService<AlertPollingService>();
 builder.Services.AddAuthentication(DeviceAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, null);

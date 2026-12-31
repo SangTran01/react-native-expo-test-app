@@ -313,6 +313,52 @@ public sealed class NotificationTests : IDisposable
     }
 
     [Fact]
+    public async Task Sends_a_demo_that_leaves_no_trace()
+    {
+        var commute = await SetUpAsync();
+        var path = $"/api/commutes/{commute.Id}/demo";
+        Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateDevice(new string('z', 43)).PostAsync(path, null)).StatusCode);
+
+        var response = await _phone.PostAsync(path, null);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var count = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32();
+        for (var tries = 0; _sent.Count < count && tries < 100; tries++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(count, _sent.Count);
+        Assert.All(_sent, message => Assert.StartsWith("Demo · ", message.GetProperty("subtitle").GetString()));
+        Assert.Equal(0, await QueryAsync(db => db.SentNotifications.CountAsync()));
+    }
+
+    [Fact]
+    public void Tells_a_story_in_the_demo()
+    {
+        var commute = new Commute
+        {
+            DeviceHash = "", Name = "To work", Days = [1], LeaveFrom = new(8, 0), LeaveUntil = new(8, 30), Enabled = true, CreatedAt = default,
+            Lines = [new() { LineId = "ttc-510" }, new() { LineId = "ttc-2" }],
+            Arrival = new() { ArriveBy = new(8, 45), WalkMinutes = 4, RideMinutes = 10, RestMinutes = 20 },
+        };
+        var now = new DateTime(2027, 1, 11, 14, 0, 30);
+
+        Assert.Equal(
+            [
+                new("🚶 Leave by 2:10 PM", "Demo · To work · arrive by 2:51 PM", "510 Spadina is due at 2:16 PM. No problems reported."),
+                new("🕒 Leave by 2:14 PM instead", "Demo · To work · arrive by 2:51 PM",
+                    "510 Spadina is now due at 2:20 PM. Earlier we said to leave by 2:10 PM.\n510 Spadina: Delays due to a signal problem."),
+                new("🕒 You may be late", "Demo · To work · arriving about 3:02 PM",
+                    "510 Spadina is now due at 2:32 PM.\n510 Spadina: Delays due to a signal problem."),
+            ],
+            DemoSender.CreateTexts(commute, now));
+
+        commute.Lines.RemoveAt(0);
+        Assert.Equal(["🚶 Leave by 2:10 PM", "⚠️ Consider leaving early"], DemoSender.CreateTexts(commute, now).Select(text => text.Title));
+    }
+
+    [Fact]
     public async Task Says_whether_notifications_are_on()
     {
         Assert.Equal("""{"enabled":false}""", await _phone.GetStringAsync("/api/push-token"));

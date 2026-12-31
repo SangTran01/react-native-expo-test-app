@@ -483,7 +483,8 @@ public sealed class LeaveTimeTests : IDisposable
         await RunAsync();
 
         Assert.Empty(_sent);
-        Assert.Null(await GetLeaveAsync(commute));
+        // The app still says when to leave, in case they haven't.
+        Assert.Equal("08:43", (await GetLeaveAsync(commute))!.BoardAt);
     }
 
     [Fact]

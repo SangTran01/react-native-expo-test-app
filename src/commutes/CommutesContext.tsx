@@ -8,7 +8,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 
-import { explainError } from "@/api/client";
+import { canRetry, explainError } from "@/api/client";
 import * as api from "@/api/commutesApi";
 import { readCache, writeCache } from "@/cache/cache";
 
@@ -26,13 +26,25 @@ type CommutesContextValue = {
   now: Date;
   /** The commutes being watched, soonest first. */
   upcoming: UpcomingCommute[];
-  /** Records that someone left for a trip, or null to take that back. Kept only on this phone. */
+  /** Records that someone left for a trip, or null to take that back. */
   setDeparture: (departure: Departure | null) => void;
+  /** Changes when that trip should end, once the server knows better. */
+  moveArrival: (endsAt: string) => void;
+  /** Changes once the server knows that someone left, or took it back. */
+  departureVersion: number;
   // These save to the server and reject if that fails.
   addCommute: (commute: NewCommute) => Promise<void>;
   updateCommute: (commute: Commute) => Promise<void>;
   setEnabled: (commute: Commute, enabled: boolean) => Promise<void>;
   deleteCommute: (id: string) => Promise<void>;
+};
+
+/** What the server still has to be told about leaving. */
+type UnsentDeparture = {
+  commuteId: string;
+  /** Null to take back that they left. */
+  arriveAt: string | null;
+  changedAt: number;
 };
 
 const RETRY_MS = 30_000;
@@ -47,8 +59,12 @@ export function CommutesProvider({ children }: PropsWithChildren) {
   const [departure, setDeparture] = useState(
     () => readCache<Departure | null>("departure")?.data ?? null,
   );
+  const [unsent, setUnsent] = useState(
+    () => readCache<UnsentDeparture | null>("unsentDeparture")?.data ?? null,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [departureVersion, setDepartureVersion] = useState(0);
   const changes = useRef(0);
   const now = useCurrentMinute();
   const commutes = saved ?? [];
@@ -84,6 +100,34 @@ export function CommutesProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (saved) writeCache("commutes", { data: saved, loadedAt: Date.now() });
   }, [saved]);
+
+  useEffect(() => {
+    writeCache("unsentDeparture", { data: unsent, loadedAt: Date.now() });
+  }, [unsent]);
+
+  // Tries again every minute until it works, because people often leave through places without a connection.
+  useEffect(() => {
+    if (!unsent) return;
+    const { commuteId, arriveAt, changedAt } = unsent;
+    const done = () =>
+      setUnsent((current) => (current === unsent ? null : current));
+    if (new Date(changedAt).toDateString() !== now.toDateString()) {
+      done();
+      return;
+    }
+    const sent = arriveAt
+      ? api.saveDeparture(commuteId, arriveAt, changedAt)
+      : api.deleteDeparture(commuteId);
+    sent.then(
+      () => {
+        done();
+        setDepartureVersion((current) => current + 1);
+      },
+      (error) => {
+        if (!canRetry(error)) done();
+      },
+    );
+  }, [unsent, now]);
 
   // Catches up by itself once there is a connection again.
   useEffect(() => {
@@ -139,6 +183,23 @@ export function CommutesProvider({ children }: PropsWithChildren) {
     setCommutes((current) => current.filter((item) => item.id !== id));
   }
 
+  function moveArrival(endsAt: string) {
+    if (!departure || departure.endsAt === endsAt) return;
+    const moved = { ...departure, endsAt };
+    setDeparture(moved);
+    writeCache("departure", { data: moved, loadedAt: Date.now() });
+  }
+
+  function changeDeparture(changed: Departure | null) {
+    const commuteId = changed?.commuteId ?? departure?.commuteId;
+    setDeparture(changed);
+    writeCache("departure", { data: changed, loadedAt: Date.now() });
+    if (commuteId) {
+      const arriveAt = changed?.endsAt ?? null;
+      setUnsent({ commuteId, arriveAt, changedAt: Date.now() });
+    }
+  }
+
   return (
     <CommutesContext
       value={{
@@ -148,10 +209,9 @@ export function CommutesProvider({ children }: PropsWithChildren) {
         commutes,
         now,
         upcoming: findUpcoming(commutes, now, departure),
-        setDeparture: (departure) => {
-          setDeparture(departure);
-          writeCache("departure", { data: departure, loadedAt: Date.now() });
-        },
+        setDeparture: changeDeparture,
+        moveArrival,
+        departureVersion,
         addCommute,
         updateCommute,
         setEnabled,

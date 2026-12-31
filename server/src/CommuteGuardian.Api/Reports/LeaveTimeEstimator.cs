@@ -6,15 +6,19 @@ using CommuteGuardian.Api.Trips;
 namespace CommuteGuardian.Api.Reports;
 
 /// <summary>When to leave for one trip. All times are Toronto local time.</summary>
-/// <param name="ArriveAt">When the trip should end, if live times are known.</param>
+/// <param name="ArriveAt">When the trip should end, if live times are known, or which GO train it is for.</param>
 /// <param name="BoardAt">When the first streetcar or bus is due, if live times are known.</param>
 /// <param name="Late">Why the trip would end after the time to arrive by, or null if it wouldn't.</param>
 public sealed record LeaveTime(DateTime LeaveAt, DateTime? ArriveAt = null, DateTime? BoardAt = null, LateReport? Late = null)
 {
-    public bool IsLive => BoardAt is not null;
+    /// <summary>Whether it is based on what is running now, and isn't just the usual time.</summary>
+    public bool IsCurrent => BoardAt is not null || ArriveAt is not null;
 
     /// <summary>When people should get off the first line, if live times are known.</summary>
     internal DateTime? AlightAt { get; init; }
+
+    /// <summary>Which vehicle it is for, if live times are known.</summary>
+    internal string? TripId { get; init; }
 }
 
 public enum LateReason
@@ -35,8 +39,9 @@ public enum LateReason
 /// <param name="RideMinutes">How long the first ride takes now. Set only if that is the reason.</param>
 /// <param name="ConnectionLine">The later line that is the reason, if it is one.</param>
 /// <param name="ConnectionAt">When the next one leaves that people can catch, such as "17:35".</param>
+/// <param name="TightAt">When the one before that leaves, if they might still just catch it.</param>
 public sealed record LateReport(
-    LateReason Reason, int? RideMinutes = null, string? ConnectionLine = null, string? ConnectionAt = null);
+    LateReason Reason, int? RideMinutes = null, string? ConnectionLine = null, string? ConnectionAt = null, string? TightAt = null);
 
 /// <summary>Works out when to leave, from the timetable and then from live times once they are known.</summary>
 public sealed class LeaveTimeEstimator(DepartureFinder departures, GoTrains goTrains)
@@ -55,6 +60,12 @@ public sealed class LeaveTimeEstimator(DepartureFinder departures, GoTrains goTr
 
     // Enough to get on, unless the trip was planned with less.
     private static readonly TimeSpan TransferMargin = TimeSpan.FromMinutes(1);
+
+    // Predictions are often this far out, so a train missed by less could still be caught. Don't tell people to wait for the next.
+    private static readonly TimeSpan CloseCall = TimeSpan.FromMinutes(3);
+
+    // Streetcars and buses later than this aren't all known yet, so the last one in time for a train can't be picked.
+    private static readonly TimeSpan CompleteFor = TimeSpan.FromMinutes(25);
 
     // Smaller differences are within the usual error of the predictions.
     private const int MinSlowMinutes = 5;
@@ -81,24 +92,110 @@ public sealed class LeaveTimeEstimator(DepartureFinder departures, GoTrains goTr
         // The subway isn't in this feed. Its predictions are less reliable, and trains come often.
         var connection = await FindConnectionAsync(commute, plan, date, cancellationToken);
         var options = (await departures.GetAsync(commute, date, cancellationToken))
-            .Select(departure =>
-            {
-                var boardAt = ToToronto(departure.BoardAt);
-                var alightAt = departure.AlightAt is { } time ? ToToronto(time) : boardAt.AddMinutes(plan.RideMinutes);
-                var arriveAt = connection is null ? alightAt.AddMinutes(plan.RestMinutes) : connection.FindArrival(alightAt);
-                var beThereAt = departure.BeThereAt is { } early ? ToToronto(early) : boardAt;
-                return new LeaveTime(ToMinute(beThereAt - toStop - WaitAtStop), arriveAt is { } arrival ? ToMinute(arrival) : null, ToMinute(boardAt))
-                {
-                    AlightAt = alightAt,
-                };
-            })
+            .Select(departure => CreateOption(departure, plan, connection))
             .Where(option => option.LeaveAt >= ToMinute(localNow))
             .ToList();
 
         // The last one that is still on time, or else the next one.
         var arriveBy = date.ToDateTime(plan.ArriveBy);
         var best = options.LastOrDefault(option => option.ArriveAt <= arriveBy - LiveMargin) ?? options.FirstOrDefault() ?? usual;
-        return best.ArriveAt > arriveBy ? best with { Late = Explain(best, first, connection, plan, usual.LeaveAt, arriveBy, localNow) } : best;
+        if (best.ArriveAt <= arriveBy)
+        {
+            return best;
+        }
+
+        if (connection is not null && WaitForTrain(best, options, connection, plan, usual.LeaveAt, arriveBy, localNow) is { } later)
+        {
+            return later;
+        }
+
+        return best.ArriveAt is null ? best : best with { Late = Explain(best, first, connection, plan, usual.LeaveAt, arriveBy, localNow) };
+    }
+
+    /// <summary>Works out when people arrive who left already, with the first vehicle that comes after they get to the stop.</summary>
+    /// <param name="tripId">The vehicle they were waiting for before.</param>
+    /// <returns>That first vehicle, or null if live times aren't known, and whether the one from before is still to come.</returns>
+    public async Task<(LeaveTime? Next, bool IsStillToCome)> EstimateWaitAsync(
+        Commute commute, DateOnly date, DateTime leftAt, string? tripId, DateTime localNow, CancellationToken cancellationToken)
+    {
+        var first = commute.Lines[0];
+        if (commute.Arrival is not { } plan || !LineCatalog.HasLiveTimes(first.LineId) || first.StopIds.Count < 2)
+        {
+            return (null, false);
+        }
+
+        // People may walk faster than planned, or say that they left a little later than they did.
+        var atStop = leftAt.AddMinutes(plan.WalkMinutes) - WaitAtStop;
+        var from = ToMinute(atStop > localNow ? atStop : localNow);
+        var connection = await FindConnectionAsync(commute, plan, date, cancellationToken);
+        var options = (await departures.GetAsync(commute, date, cancellationToken))
+            .Select(departure => CreateOption(departure, plan, connection))
+            .Where(option => option.BoardAt >= from)
+            .ToList();
+        var next = options.FirstOrDefault();
+        var arriveBy = date.ToDateTime(plan.ArriveBy);
+        if (next?.ArriveAt > arriveBy)
+        {
+            next = next with { Late = Explain(next, first, connection, plan, usualLeaveAt: DateTime.MaxValue, arriveBy, localNow) };
+        }
+
+        return (next, options.Any(option => option.TripId == tripId));
+    }
+
+    private static LeaveTime CreateOption(LiveDeparture departure, ArrivalPlan plan, Connection? connection)
+    {
+        var boardAt = ToToronto(departure.BoardAt);
+        var alightAt = departure.AlightAt is { } time ? ToToronto(time) : boardAt.AddMinutes(plan.RideMinutes);
+        var arriveAt = connection is null ? alightAt.AddMinutes(plan.RestMinutes) : connection.FindArrival(alightAt);
+        var beThereAt = departure.BeThereAt is { } early ? ToToronto(early) : boardAt;
+        return new LeaveTime(
+            ToMinute(beThereAt - TimeSpan.FromMinutes(plan.WalkMinutes) - WaitAtStop),
+            arriveAt is { } arrival ? ToMinute(arrival) : null,
+            ToMinute(boardAt))
+        {
+            AlightAt = alightAt,
+            TripId = departure.TripId,
+        };
+    }
+
+    /// <summary>
+    /// Once people will be late anyway, finds the last time to leave for the next train, instead of having them wait for it at
+    /// the station. Returns null if the next streetcar or bus is still the one to take.
+    /// </summary>
+    private static LeaveTime? WaitForTrain(
+        LeaveTime next, List<LeaveTime> options, Connection connection, ArrivalPlan plan,
+        DateTime usualLeaveAt, DateTime arriveBy, DateTime localNow)
+    {
+        if (next.AlightAt is null && localNow <= usualLeaveAt)
+        {
+            return null;
+        }
+
+        var toStop = TimeSpan.FromMinutes(plan.WalkMinutes);
+        var alightAt = next.AlightAt ?? localNow + toStop + WaitAtStop + TimeSpan.FromMinutes(plan.RideMinutes);
+        if (connection.FindTrain(alightAt) is not { } train || connection.FindTightTrain(alightAt) is not null)
+        {
+            return null;
+        }
+
+        var arriveAt = connection.GetArrival(train);
+        if (arriveAt <= arriveBy)
+        {
+            return null;
+        }
+
+        var late = new LateReport(LateReason.MissedConnection, null, LineCatalog.GetName(connection.Line), Format(train.BoardAt));
+        // As long before the train as in the plan.
+        var leaveAt = ToToronto(train.BeThereAt).AddMinutes(-connection.Line.Ride!.BoardAfterMinutes) - LiveMargin;
+        var lastBoardAt = connection.GetLatestAlight(train) - TimeSpan.FromMinutes(plan.RideMinutes) - LiveMargin;
+        if (leaveAt >= localNow && (options.Count == 0 || lastBoardAt > localNow + CompleteFor))
+        {
+            return new LeaveTime(ToMinute(leaveAt), ToMinute(arriveAt), BoardAt: null, late);
+        }
+
+        return options.LastOrDefault(option => connection.IsInTime(train, option.AlightAt!.Value + LiveMargin)) is { } last
+            ? last with { Late = late }
+            : null;
     }
 
     private static LateReport Explain(
@@ -116,8 +213,10 @@ public sealed class LeaveTimeEstimator(DepartureFinder departures, GoTrains goTr
 
         if (connection?.FindTrain(late.AlightAt.Value) is { } train)
         {
-            var leavesAt = ToToronto(train.BoardAt).ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);
-            return new LateReport(LateReason.MissedConnection, null, LineCatalog.GetName(connection.Line), leavesAt);
+            var tight = connection.FindTightTrain(late.AlightAt.Value);
+            return new LateReport(
+                LateReason.MissedConnection, null, LineCatalog.GetName(connection.Line), Format(train.BoardAt),
+                tight is null ? null : Format(tight.BoardAt));
         }
 
         return new LateReport(ToMinute(localNow) > usualLeaveAt ? LateReason.PastUsualTime : LateReason.Gap);
@@ -141,13 +240,28 @@ public sealed class LeaveTimeEstimator(DepartureFinder departures, GoTrains goTr
         public GoTrain? FindTrain(DateTime alightAt)
         {
             var margin = Line.Ride!.WaitMinutes >= TransferMargin.TotalMinutes ? TransferMargin : TimeSpan.Zero;
-            var ready = TorontoTime.ToUtc(alightAt) + Before + margin;
-            return Trains.FirstOrDefault(train => !train.IsCancelled && train.BeThereAt >= ready);
+            return Trains.FirstOrDefault(train => !train.IsCancelled && IsInTime(train, alightAt + margin));
         }
 
+        /// <summary>Finds a train that people should miss, but by so little that they could still catch it.</summary>
+        public GoTrain? FindTightTrain(DateTime alightAt)
+        {
+            var next = FindTrain(alightAt);
+            var tight = Trains.FirstOrDefault(train => !train.IsCancelled && train.BoardAt + CloseCall >= TorontoTime.ToUtc(alightAt) + Before);
+            return tight == next ? null : tight;
+        }
+
+        public bool IsInTime(GoTrain train, DateTime alightAt) => alightAt <= GetLatestAlight(train);
+
+        public DateTime GetLatestAlight(GoTrain train) => ToToronto(train.BeThereAt) - Before;
+
+        public DateTime GetArrival(GoTrain train) => ToToronto(train.AlightAt) + After;
+
         /// <summary>Returns null if no more trains are known.</summary>
-        public DateTime? FindArrival(DateTime alightAt) => FindTrain(alightAt) is { } train ? ToToronto(train.AlightAt) + After : null;
+        public DateTime? FindArrival(DateTime alightAt) => FindTrain(alightAt) is { } train ? GetArrival(train) : null;
     }
+
+    private static string Format(DateTime utc) => ToToronto(utc).ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);
 
     private static DateTime ToToronto(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, TorontoTime.Zone);
 

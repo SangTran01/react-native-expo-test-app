@@ -24,7 +24,13 @@ type Loaded = Cached<{ commute: Commute; report: CommuteReport }>;
  * Loads a commute's report and keeps it current while the app is open.
  * There is room for one saved copy, so only the report on Today should be saved.
  */
-export function useReport(commute: Commute, now: Date, isSaved: boolean) {
+export function useReport(
+  commute: Commute,
+  now: Date,
+  isSaved: boolean,
+  /** Loads the report again when this changes. */
+  version: number,
+) {
   const [loaded, setLoaded] = useState(() =>
     readCache<Loaded["data"]>("report"),
   );
@@ -67,7 +73,7 @@ export function useReport(commute: Commute, now: Date, isSaved: boolean) {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [commute, attempt, isSaved]);
+  }, [commute, attempt, isSaved, version]);
 
   // Compares the whole commute, because editing it makes its last report wrong.
   const last =

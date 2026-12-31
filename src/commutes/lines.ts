@@ -1,4 +1,4 @@
-import type { CommuteLine, Direction } from "./types";
+import type { CommuteLine, Direction, LineReport } from "./types";
 
 export type Line = {
   id: string;
@@ -61,6 +61,18 @@ export const lineGroups: { name: string; lines: Line[] }[] = [
 /** Whether the server can check this line. Other agencies aren't supported. */
 export function hasLiveData({ id }: Pick<CommuteLine, "id">): boolean {
   return id.startsWith("ttc-") || isGo({ id });
+}
+
+/** Whether all that is wrong is a train running a little late. */
+export function isALittleLate(
+  line: LineReport,
+): line is LineReport & { minutesLate: number } {
+  return line.status === "problem" && typeof line.minutesLate === "number";
+}
+
+/** Formats how late a train is, or just that it is if the minutes aren't known. */
+export function formatLateness(minutes: number): string {
+  return minutes > 0 ? `About ${minutes} min late` : "Running late";
 }
 
 export function isGo({ id }: Pick<CommuteLine, "id">): boolean {

@@ -28,6 +28,9 @@ public sealed class Commute
 
     public required bool Enabled { get; set; }
 
+    /// <summary>The last trip that people said they left for.</summary>
+    public Departure? Departure { get; set; }
+
     public required DateTime CreatedAt { get; init; }
 
     // In 2,700 recorded TTC problems, most were over within 30 minutes.
@@ -41,7 +44,7 @@ public sealed class Commute
     /// <param name="untilArrival">Whether to include a trip that people should have left for already.</param>
     public DateOnly? GetTravelDate(DateTime localNow, bool untilArrival = false)
     {
-        var lastTime = untilArrival || EndsAt < LeaveUntil ? EndsAt : LeaveUntil;
+        var isUntilEnd = untilArrival || EndsAt < LeaveUntil;
 
         // A trip just after midnight is watched from the day before.
         var today = DateOnly.FromDateTime(localNow);
@@ -50,7 +53,7 @@ public sealed class Commute
             var weekday = date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek;
             if (Days.Contains(weekday)
                 && localNow >= date.ToDateTime(LeaveFrom) - WatchBefore
-                && localNow <= date.ToDateTime(lastTime))
+                && localNow <= date.ToDateTime(isUntilEnd ? GetEndsAt(date) : LeaveUntil))
             {
                 return date;
             }
@@ -59,12 +62,18 @@ public sealed class Commute
         return null;
     }
 
+    /// <summary>Whether people said that they left for the trip on this day.</summary>
+    public bool HasLeft(DateOnly date) => Departure?.Date == date;
+
+    /// <summary>Returns when the trip on this day is over, which is later if people left too late to be on time.</summary>
+    public TimeOnly GetEndsAt(DateOnly date) => HasLeft(date) && Departure?.ArriveAt is { } arriveAt && arriveAt > EndsAt ? arriveAt : EndsAt;
+
     /// <summary>Returns the lines still to be used on a trip. Only the end of the first one can be worked out.</summary>
     public IEnumerable<CommuteLine> GetLinesAhead(DateOnly date, DateTime localNow)
     {
         var isPastFirst = Arrival is { } plan
             && localNow > date.ToDateTime(LeaveUntil)
-            && localNow > date.ToDateTime(plan.ArriveBy).AddMinutes(-plan.RestMinutes);
+            && localNow > date.ToDateTime(GetEndsAt(date)).AddMinutes(-plan.RestMinutes);
         return isPastFirst ? Lines.Skip(1) : Lines;
     }
 }

@@ -19,16 +19,25 @@ public enum Allowance
 
 /// <param name="Summary">What is wrong, in one or two sentences.</param>
 /// <param name="Severity">Higher is worse, so that people can be told when a problem gets worse.</param>
-public sealed record LineProblem(CommuteLine Line, AlertRecord Alert, string Summary, int Severity, Allowance Allowance)
+/// <param name="MinutesLate">Set if all that is wrong is that one train is late. 0 if it isn't known by how much.</param>
+public sealed record LineProblem(
+    CommuteLine Line, AlertRecord Alert, string Summary, int Severity, Allowance Allowance, int? MinutesLate = null)
 {
-    public bool IsAllowedFor(bool isLive) => Allowance == Allowance.Always || (isLive && Allowance == Allowance.WithLiveTimes);
+    private const int VeryLateMinutes = 15;
+
+    /// <summary>Whether it is a train that is late, but not by so much that it is worth worrying about.</summary>
+    public bool IsMinor => MinutesLate < VeryLateMinutes;
+
+    public static LineProblem ForLateTrain(CommuteLine line, AlertRecord alert, string summary, int minutes) =>
+        new(line, alert, summary, minutes >= VeryLateMinutes ? 2 : 1, Allowance.Always, minutes);
+
+    /// <param name="isCurrent">See <see cref="LeaveTime.IsCurrent"/>.</param>
+    public bool IsAllowedFor(bool isCurrent) => Allowance == Allowance.Always || (isCurrent && Allowance == Allowance.WithLiveTimes);
 }
 
 /// <summary>Finds which alerts matter for a commute.</summary>
 public sealed class ProblemFinder(GoTrains goTrains)
 {
-    private const int VeryLateMinutes = 15;
-
     /// <param name="lines">Those still to be used, from <see cref="Commute.Lines"/>.</param>
     /// <param name="date">The day of the trip, or null if it isn't about to start. Alerts about single trains are left out then.</param>
     public async Task<List<LineProblem>> FindAsync(
@@ -47,13 +56,13 @@ public sealed class ProblemFinder(GoTrains goTrains)
             var isFirst = ReferenceEquals(line, commute.Lines[0]);
             // Asked for only if needed, because the timetable has to be downloaded.
             var planned = date is { } day && ofAgency.Any(alert => alert.Trips.Count > 0)
-                ? await FindPlannedTrainsAsync(commute, line, day, cancellationToken)
+                ? await FindPlannedTrainsAsync(commute, line, day, now, cancellationToken)
                 : null;
             foreach (var alert in ofAgency)
             {
                 if (alert.Trips.Count == 0
                     // GO's own notice about a train, for a commute that doesn't say which trains it uses.
-                    || (planned is null && date is not null && !IsFromLiveData(alert)))
+                    || (planned is null && date is not null && !GoAlerts.IsFromLiveData(alert)))
                 {
                     if (AlertRules.Affects(alert, route.RouteId, line, now))
                     {
@@ -73,11 +82,9 @@ public sealed class ProblemFinder(GoTrains goTrains)
         return problems.DistinctBy(problem => (problem.Line.LineId, problem.Summary)).ToList();
     }
 
-    private static bool IsFromLiveData(AlertRecord alert) => alert.SourceId.StartsWith(GoAlerts.TripPrefix, StringComparison.Ordinal);
-
     private static LineProblem? Describe(AlertRecord alert, GoTrain train, CommuteLine line)
     {
-        if (!IsFromLiveData(alert))
+        if (!GoAlerts.IsFromLiveData(alert))
         {
             return alert.Effect == GoAlerts.Information
                 ? null
@@ -85,15 +92,24 @@ public sealed class ProblemFinder(GoTrains goTrains)
         }
 
         // The alert gives the train's number, but people know it by when it leaves their stop.
-        var time = TorontoTime.FromUtc(train.ScheduledAt).ToString("h:mm tt", CultureInfo.InvariantCulture);
+        var time = Format(train.ScheduledAt);
         var isTrain = LineCatalog.FindGoTrainLine(LineCatalog.GetFeedRoute(line.LineId)?.RouteId) is not null;
         var name = $"The {time} {(isTrain ? "train" : "bus")}";
         if (AlertRules.IsDelay(alert))
         {
-            var minutes = train.IsLive ? train.MinutesLate : 0;
-            return new LineProblem(
-                line, alert, minutes < 2 ? $"{name} is running late." : $"{name} is about {minutes} minutes late.",
-                minutes >= VeryLateMinutes ? 2 : 1, Allowance.Always);
+            if (train.HasArrived)
+            {
+                return null;
+            }
+
+            var minutes = train.MinutesLate;
+            if (minutes < 2)
+            {
+                return LineProblem.ForLateTrain(line, alert, $"{name} is running late.", 0);
+            }
+
+            var reaching = line.To is null ? "" : $", reaching {line.To} about {Format(train.AlightAt)}";
+            return LineProblem.ForLateTrain(line, alert, $"{name} is about {minutes} minutes late{reaching}.", minutes);
         }
 
         if (alert.Stops.Count == 0)
@@ -109,9 +125,14 @@ public sealed class ProblemFinder(GoTrains goTrains)
             : new LineProblem(line, alert, $"{name} isn’t stopping at {skipped}.", 3, Allowance.WithLiveTimes);
     }
 
-    /// <summary>Returns the train people should be on, or each one they could take if they may leave at different times.</summary>
+    private static string Format(DateTime utc) => TorontoTime.FromUtc(utc).ToString("h:mm tt", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Returns the train people should be on, or each one they could take if they may leave at different times.
+    /// It isn't known which train people are on if they left late, so later ones are included then.
+    /// </summary>
     private async Task<List<GoTrain>?> FindPlannedTrainsAsync(
-        Commute commute, CommuteLine line, DateOnly date, CancellationToken cancellationToken)
+        Commute commute, CommuteLine line, DateOnly date, DateTime now, CancellationToken cancellationToken)
     {
         if (line.Ride is not { } ride
             || await goTrains.GetTrainsAsync(commute, line, date, cancellationToken) is not { } trains)
@@ -124,9 +145,25 @@ public sealed class ProblemFinder(GoTrains goTrains)
         {
             var alightBy = TorontoTime.ToUtc(date.ToDateTime(plan.ArriveBy))
                 - TimeSpan.FromMinutes(plan.GetMinutesAfter(ride)) - LeaveTimeEstimator.LiveMargin;
-            var train = trains.LastOrDefault(train => train.AlightAt - (train.BoardAt - train.ScheduledAt) <= alightBy)
+            var planned = trains.LastOrDefault(train => train.ScheduledAlightAt <= alightBy)
                 ?? trains.MinBy(train => (train.ScheduledAt - boardAt).Duration());
-            return train is null ? [] : [train];
+            if (planned is null)
+            {
+                return [];
+            }
+
+            var later = trains.Where(train => train.ScheduledAt > planned.ScheduledAt);
+            if (commute.HasLeft(date))
+            {
+                // Arrival times leave out the seconds.
+                var endsAt = TorontoTime.ToUtc(date.ToDateTime(commute.GetEndsAt(date))).AddMinutes(1);
+                return [planned, .. later.Where(train => train.ScheduledAlightAt.AddMinutes(plan.GetMinutesAfter(ride)) < endsAt)];
+            }
+
+            var canBoardFrom = now.AddMinutes(ride.BoardAfterMinutes - ride.WaitMinutes);
+            return planned.BoardAt >= canBoardFrom
+                ? [planned]
+                : [planned, .. later.Where(train => train.BoardAt >= canBoardFrom).Take(1)];
         }
 
         var last = boardAt + (commute.LeaveUntil - commute.LeaveFrom);

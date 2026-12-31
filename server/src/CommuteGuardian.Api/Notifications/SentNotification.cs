@@ -21,7 +21,10 @@ public sealed class SentNotification
     /// <summary>The time to leave that it gave, or null if it gave none.</summary>
     public DateTime? LeaveAt { get; init; }
 
-    /// <summary>Since when <see cref="LeaveAt"/> has been wrong, to see whether that lasts. Null if it is still right.</summary>
+    /// <summary>When it said the trip should end, or null if that was the time people chose.</summary>
+    public DateTime? ArriveAt { get; init; }
+
+    /// <summary>Since when these times have been wrong, to see whether that lasts. Null if they are still right.</summary>
     public DateTime? MovedSince { get; set; }
 
     public required string Title { get; init; }

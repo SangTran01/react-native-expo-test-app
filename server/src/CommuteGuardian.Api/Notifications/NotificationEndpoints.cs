@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
+using CommuteGuardian.Api.Go;
 using CommuteGuardian.Api.Reports;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,10 +19,11 @@ public sealed record NotificationResponse(
 
 /// <param name="Summary">What the notification said.</param>
 /// <param name="Agency">Who runs the line, such as "the TTC".</param>
-/// <param name="Updates">What the agency has said since the problem began, oldest first.</param>
+/// <param name="IsFromLiveTimes">Whether the updates were worked out from live times. If not, they are the agency's own words.</param>
+/// <param name="Updates">What has been known since the problem began, oldest first.</param>
 /// <param name="ClearedAt">Null while the problem is still going on.</param>
 public sealed record ProblemResponse(
-    string LineName, string Agency, string Summary, DateTime StartedAt, DateTime? ClearedAt, List<ProblemUpdate> Updates);
+    string LineName, string Agency, string Summary, bool IsFromLiveTimes, DateTime StartedAt, DateTime? ClearedAt, List<ProblemUpdate> Updates);
 
 public sealed record ProblemUpdate(DateTime At, string Text);
 
@@ -104,7 +106,8 @@ public static class NotificationEndpoints
         }
 
         return new ProblemResponse(
-            GetLineName(problem.LineId, commute), Agencies.GetName(posts[0].Agency), problem.Summary, posts[0].FirstSeenAt, posts[^1].ClearedAt, updates);
+            GetLineName(problem.LineId, commute), Agencies.GetName(posts[0].Agency), problem.Summary, GoAlerts.IsFromLiveData(posts[0]),
+            posts[0].FirstSeenAt, posts[^1].ClearedAt, updates);
     }
 
     private static AlertRecord? FindRepost(AlertRecord alert, IEnumerable<AlertRecord> alerts) => alerts

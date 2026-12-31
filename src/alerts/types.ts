@@ -18,6 +18,8 @@ export type SentProblem = {
   startedAt: string;
   /** Null while the problem is still going on. */
   clearedAt: string | null;
-  /** What the agency has said about it, oldest first. */
+  /** Whether the updates come from live times. If not, they are the agency's own words. */
+  isFromLiveTimes?: boolean;
+  /** What has been known about it, oldest first. */
   updates: { at: string; text: string }[];
 };

@@ -17,7 +17,7 @@ public sealed class DepartureFinder(LiveTripFeed ttc, GoTrains go)
 
         return (await go.GetTrainsAsync(commute, first, date, cancellationToken) ?? [])
             .Where(train => !train.IsCancelled)
-            .Select(train => new LiveDeparture(train.BoardAt, train.AlightAt, train.BeThereAt))
+            .Select(train => new LiveDeparture(train.Number, train.BoardAt, train.AlightAt, train.BeThereAt))
             .ToList();
     }
 }

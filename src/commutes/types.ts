@@ -58,12 +58,14 @@ export type LineReport = Pick<CommuteLine, "id" | "name" | "direction"> & {
   /** "unavailable" means there is no current data, so there may be a problem. */
   status: "ok" | "problem" | "unavailable";
   problems: string[];
+  /** Set if the only problem is a train that is a little late. 0 if it isn't known by how much. */
+  minutesLate?: number | null;
 };
 
 /** When to leave for a trip about to start, as 24-hour local times. */
 export type LeaveTime = {
   leaveAt: string;
-  /** Null unless live times are known. */
+  /** Null if there is no more to go on than the usual time. */
   arriveAt: string | null;
   /** When the first streetcar or bus is due. Null unless live times are known. */
   boardAt: string | null;
@@ -75,6 +77,8 @@ export type LeaveTime = {
     /** The later line that is the reason, and when the next one leaves, if it is one. */
     connectionLine: string | null;
     connectionAt: string | null;
+    /** When the one before that leaves, if they might still just catch it. */
+    tightAt?: string | null;
   } | null;
   /** Whether there are problems, but only delays that the live times allow for. */
   allowsForProblems: boolean;
@@ -98,12 +102,20 @@ export type TrainTime = {
   isCancelled: boolean;
 };
 
+/** How a trip is going that someone said they left for, as 24-hour local times. */
+export type OnTheWay = Pick<LeaveTime, "arriveAt" | "late"> & {
+  /** When what they are waiting for is due. Null once they are most likely on it. */
+  boardAt: string | null;
+};
+
 /** The state of a commute's lines right now. */
 export type CommuteReport = {
-  /** Set only for a commute planned to arrive on time, shortly before it starts. */
+  /** Set only for a commute planned to arrive on time, from shortly before it starts until it should end. */
   leave: LeaveTime | null;
   /** Null if the first line has no live times, or its stop isn't known. */
   arrivals: Arrivals | null;
+  /** Null if they didn't say that they left, or nothing is known. */
+  onTheWay?: OnTheWay | null;
   /** When the server last read the alerts for these lines. */
   checkedAt: string | null;
   lines: LineReport[];

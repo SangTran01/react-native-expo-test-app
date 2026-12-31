@@ -35,6 +35,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             lines.OwnsOne(line => line.Ride);
         });
         modelBuilder.Entity<Commute>().OwnsOne(commute => commute.Arrival, arrival => arrival.ToJson());
+        modelBuilder.Entity<Commute>().OwnsOne(commute => commute.Departure, departure => departure.ToJson());
         modelBuilder.Entity<PushDevice>(devices =>
         {
             devices.HasKey(device => device.DeviceHash);

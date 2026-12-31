@@ -25,6 +25,8 @@ dotnet test
 | `GET /api/commutes` | Lists this device's commutes |
 | `POST /api/commutes` | Saves a commute |
 | `PUT /api/commutes/{id}` | Replaces a commute, including turning it on or off |
+| `PUT /api/commutes/{id}/departure` | Says that someone left for the trip about now. Send `{ "arriveAt": "08:45", "leftAt": "2027-01-11T13:04:00Z" }`, with `null` for what isn't known |
+| `DELETE /api/commutes/{id}/departure` | Takes that back |
 | `DELETE /api/commutes/{id}` | Deletes a commute |
 | `GET /api/commutes/{id}/report` | Gives the current state of each line: `ok`, `problem` or `unavailable` |
 
@@ -39,7 +41,7 @@ Two optional fields say when to leave:
 - `remindMinutes`: how long before leaving to send a reminder, from 1 to 20. Leave it out to hear only about problems.
 - `arrival`: for a trip planned to arrive on time, as returned by `/api/routes/search`. It holds how long the walk to the first stop, the first ride and the rest of the trip take, but not where the trip starts. `leaveFrom` is then the usual time to leave.
 
-From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. GO works the same way, but starts from the day's timetable, so cancelled trains and holidays count even before there are live times. If a train is late, people are told to be there early enough for it to make up 5 minutes. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
+From 30 minutes before that time until `arriveBy`, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. GO works the same way, but starts from the day's timetable, so cancelled trains and holidays count even before there are live times. If a train is late, people are told to be there early enough for it to make up 5 minutes. Without live times, it is the usual time. If the trip changes to a GO train that people can no longer catch, it is the last time to leave for the next one: as long before that train as planned at first, and by live times once those reach far enough. A train missed by less than 3 minutes is still worth a try, so then it stays the next vehicle, and `late.tightAt` says which train that is. The subway's live times aren't used, because they proved less reliable and trains come often.
 
 If the trip changes to GO later, the server works out which train can be reached, because missing one can cost half an hour. For that, each GO line has a `ride` from `/api/routes/search`: how long after leaving the planned train departs, how long people wait for it, and how long the ride takes.
 
@@ -62,13 +64,14 @@ Addresses are tidied before the search, because Transitous finds few with abbrev
 
 | Request | Does |
 |---|---|
-| `GET /api/notifications` | Lists what this device was sent in the last 30 days, with what the TTC or GO said about each problem and when it cleared |
+| `GET /api/notifications` | Lists what this device was sent in the last 30 days, with what the TTC or GO said about each problem, or what their live times showed, and when it cleared |
 | `GET /api/push-token` | Tells the device whether they are on |
 | `PUT /api/push-token` | Turns notifications on. Send `{ "token": "ExponentPushToken[...]" }` |
 | `DELETE /api/push-token` | Turns them off |
 | `POST /api/push-token/test` | Sends a test notification |
+| `POST /api/commutes/{id}/demo` | Sends two or three made-up notifications about a commute, 12 seconds apart. They aren't kept in the history |
 
-After each read of the alerts, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems, and another notification whenever live times move the time to leave by 2 minutes or more before then. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alerts can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
+After each read of the alerts, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems, and another notification whenever live times move the time to leave by 2 minutes or more, or the arrival by 10 minutes or more, before then. If that time passes, people get one more notification with the next time to leave, but only if they would then arrive at least 10 minutes late. Nothing about leaving is sent once they said they left with `PUT /api/commutes/{id}/departure`, and the trip then lasts until the `arriveAt` sent with it, if that is later than `arriveBy`. From then on, the server follows the first vehicle due after people get to the stop. It sends a notification if that comes 5 minutes later than they were told, or if they should arrive 10 minutes later or earlier. Once that vehicle has come, they are most likely on it. The report's `onTheWay` gives the same times. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alerts can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
 
 ### Database
 

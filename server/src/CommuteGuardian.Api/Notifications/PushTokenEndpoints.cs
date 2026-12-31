@@ -21,6 +21,7 @@ public static partial class PushTokenEndpoints
         pushToken.MapPut("", SaveAsync);
         pushToken.MapDelete("", DeleteAsync);
         pushToken.MapPost("test", SendTestAsync);
+        app.MapPost("/api/commutes/{id:guid}/demo", StartDemoAsync).RequireAuthorization().RequireRateLimiting(RateLimit);
     }
 
     private static async Task<IResult> GetAsync(
@@ -93,6 +94,25 @@ public static partial class PushTokenEndpoints
         {
             return Results.Problem("The push service isn't available.", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    /// <summary>Sends made-up notifications about a commute, a few seconds apart.</summary>
+    private static async Task<IResult> StartDemoAsync(
+        Guid id, ClaimsPrincipal user, AppDbContext db, DemoSender demo, CancellationToken cancellationToken)
+    {
+        var deviceHash = user.GetDeviceHash();
+        var commute = await db.Commutes.AsNoTracking().SingleOrDefaultAsync(
+            item => item.Id == id && item.DeviceHash == deviceHash, cancellationToken);
+        var device = await db.PushDevices.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.DeviceHash == deviceHash, cancellationToken);
+        if (commute is null || device is null)
+        {
+            return Results.NotFound();
+        }
+
+        return demo.Start(commute, device) is { } count
+            ? Results.Accepted(value: new { count })
+            : Results.Problem("A demo is running already.", statusCode: StatusCodes.Status409Conflict);
     }
 
     [GeneratedRegex(@"\AExpo(?:nent)?PushToken\[[A-Za-z0-9_-]{1,100}\]\z")]

@@ -1,8 +1,13 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import { formatDay, formatTime, formatWindow } from "@/commutes/format";
-import { formatLine } from "@/commutes/lines";
-import type { Commute, LeaveTime, LineReport } from "@/commutes/types";
+import { formatLateness, formatLine, isALittleLate } from "@/commutes/lines";
+import type {
+  Commute,
+  LeaveTime,
+  LineReport,
+  OnTheWay,
+} from "@/commutes/types";
 import type { UpcomingCommute } from "@/commutes/upcoming";
 import { colors } from "@/theme";
 
@@ -15,15 +20,23 @@ type Props = {
   lines: LineReport[] | null;
   /** Null unless the commute was planned to arrive on time and starts shortly. */
   leave: LeaveTime | null;
+  /** Null unless they said that they left, and it is known how that is going. */
+  onTheWay?: OnTheWay | null;
   /** Why the lines couldn't be checked, or null if that is still under way. */
   error?: string | null;
 };
 
 /** The one-glance answer: is this commute OK? */
-export function AnswerCard({ trip, lines, leave, error }: Props) {
+export function AnswerCard({
+  trip,
+  lines,
+  leave,
+  onTheWay = null,
+  error,
+}: Props) {
   const { commute, daysAway, weekday } = trip;
   const { color, dark, icon, answer, detail } = lines
-    ? getAnswer(lines, trip, leave)
+    ? getAnswer(lines, trip, leave, onTheWay)
     : getUnchecked(error);
 
   return (
@@ -97,12 +110,27 @@ function getAnswer(
   lines: LineReport[],
   { commute, isSoon, isUnderWay }: UpcomingCommute,
   leave: LeaveTime | null,
+  onTheWay: OnTheWay | null,
 ): Answer {
   const problems = lines.filter((line) => line.status === "problem");
   const unavailable = lines.filter((line) => line.status === "unavailable");
 
   const leaveBy = `Leave by ${formatTime(leave?.leaveAt ?? commute.leaveFrom)}`;
   const late = isSoon ? describeLate(commute, leave) : null;
+  const progress =
+    isUnderWay && onTheWay && describeProgress(commute, onTheWay);
+  if (problems.length > 0 && problems.every(isALittleLate) && !late) {
+    const minutes = Math.max(...problems.map((line) => line.minutesLate));
+    return {
+      color: colors.late,
+      dark: colors.lateDark,
+      icon: "clock",
+      answer: isSoon ? leaveBy : formatLateness(minutes),
+      detail: [progress, ...problems.flatMap((line) => line.problems)]
+        .filter(Boolean)
+        .join(" "),
+    };
+  }
   if (problems.length > 0) {
     const affected = `Affected: ${problems.map(formatLine).join(", ")}`;
     const usual = `You usually leave by ${formatTime(commute.leaveFrom)}.`;
@@ -112,7 +140,11 @@ function getAnswer(
       icon: "problem",
     } as const;
     if (!isSoon) {
-      return { ...base, answer: "Problems right now", detail: affected };
+      return {
+        ...base,
+        answer: "Problems right now",
+        detail: progress ? `${affected}. ${progress}` : affected,
+      };
     }
     // Live times already include a delay to the first line, so leaving early would only mean waiting.
     if (leave?.allowsForProblems) {
@@ -163,13 +195,22 @@ function getAnswer(
         : "No problems found",
     };
   }
+  if (progress && onTheWay?.late) {
+    return {
+      color: colors.problem,
+      dark: colors.problemDark,
+      icon: "clock",
+      answer: "You may be late",
+      detail: progress,
+    };
+  }
   if (isUnderWay) {
     return {
       color: colors.ok,
       dark: colors.okDark,
       icon: "check",
       answer: "On your way",
-      detail: "No problems found",
+      detail: progress || "No problems found",
     };
   }
   return {
@@ -181,6 +222,21 @@ function getAnswer(
       ? "No problems found"
       : "Check again closer to when you leave",
   };
+}
+
+/** Says what someone who left is waiting for, and when they should arrive. */
+function describeProgress(
+  { lines }: Commute,
+  { boardAt, arriveAt, late }: OnTheWay,
+): string {
+  const due = boardAt && `${lines[0].name} is due at ${formatTime(boardAt)}.`;
+  return [
+    due,
+    describeConnection(late),
+    arriveAt && `You should arrive about ${formatTime(arriveAt)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Says when the trip would end and why that is too late. Returns null if it isn't. */
@@ -197,13 +253,21 @@ function describeLate(
     pastUsualTime: `It’s past your usual time to leave, ${formatTime(leaveFrom)}.`,
     gap:
       boardAt && `The next ${line} you can catch is at ${formatTime(boardAt)}.`,
-    missedConnection:
-      late?.connectionAt &&
-      `The next ${late.connectionLine} you can catch is at ${formatTime(late.connectionAt)}.`,
+    missedConnection: describeConnection(late),
     slowRide: `${line} is slow right now: ${late?.rideMinutes} min instead of ${arrival.rideMinutes}.`,
   };
   const reason = late && reasons[late.reason];
   return `You may be late, arriving about ${formatTime(arriveAt)}.${reason ? ` ${reason}` : ""}`;
+}
+
+/** Says which later train they can catch, if that is why they would be late. */
+function describeConnection(late: LeaveTime["late"]): string | null {
+  if (!late?.connectionAt) return null;
+  const { connectionLine: line, connectionAt, tightAt } = late;
+  const next = formatTime(connectionAt);
+  return tightAt
+    ? `It’s tight for the ${formatTime(tightAt)} ${line}, and the next is at ${next}.`
+    : `The next ${line} you can catch is at ${next}.`;
 }
 
 const styles = StyleSheet.create({

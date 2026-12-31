@@ -43,7 +43,7 @@ Version one says "Line 1 is delayed, consider leaving early". It gives a number 
 
 A commute can be planned by when to arrive. The timetable gives the usual time to leave, with 5 minutes to spare. Shortly before, the TTC's live streetcar and bus times adjust it.
 
-From 30 minutes before any trip, Today also counts down to the next three streetcars or buses at the first stop. Some on the same route turn off early, so those that don't follow the planned stops are left out. Later lines show where to get on but no times, because the vehicles due now will be gone by then. Each line opens to list the stops in between. Commutes saved before these were kept need their route chosen again to show them.
+From 30 minutes before any trip, Today also counts down to the next three streetcars or buses at the first stop. Some on the same route turn off or turn back early, so those that don't follow the planned stops are left out. Later lines show where to get on but no times, because the vehicles due now will be gone by then. Each line opens to list the stops in between. Commutes saved before these were kept need their route chosen again to show them.
 
 The margins come from 25 minutes of predictions recorded on a weekday afternoon. Ten minutes ahead, the 510 was typically 1.1 minutes out, and within 3.1 minutes nine times in ten. About a fifth of Line 2's predictions disappeared before the train came, so the subway uses the timetable. Rush hour still needs checking.
 
@@ -53,9 +53,15 @@ The app never invents how long a delay will last. If there is a problem, the rem
 
 GO trains can be an hour apart, so for them the app remembers which one a trip was planned with. If a trip changes from the TTC to GO, the time to leave is the last one that still catches a train that arrives on time. A planned train that is late is no reason to leave early, and the app says so. Late trains can catch up: in 25 minutes recorded on December 31, trains running 3 minutes late made up more than 2 of them. So the time to leave allows for a late train making up 5 minutes. Few trains were late that day, so this needs checking on a normal weekday.
 
-After the reminder, the server keeps checking until it's time to leave. If the time moves by at least 2 minutes and that lasts for two checks, it sends the new one. Replaying 40 minutes of rush-hour predictions for the 510, that cut the average wait at the stop from 4.2 to 3.6 minutes, with an update on half of the trips. Reacting faster sent twice as many and helped no more. It was a holiday week, so this needs repeating.
+Once the last useful train can't be caught, the app looks at the next one, and gives the last time to leave for that instead of having people wait at the station. A train missed by less than 3 minutes doesn't count as missed yet, because predictions are often that far out. A small delay on the way gets a calmer colour than a cancellation, and says when the train should arrive.
 
-If a trip would be late, Today says why: it's past the usual time to leave, there is a gap, or the first ride is slow. Someone can say they've left, because the app doesn't follow their location.
+After the reminder, the server keeps checking until it's time to leave. If the time moves by at least 2 minutes and that lasts for two checks, it sends the new one. Replaying 40 minutes of rush-hour predictions for the 510, that cut the average wait at the stop from 4.2 to 3.6 minutes, with an update on half of the trips. Reacting faster sent twice as many and helped no more. It was a holiday week, so this needs repeating. A trip that would end at least 10 minutes earlier or later than it last said is news too.
+
+If a trip would be late, Today says why: it's past the usual time to leave, there is a gap, or the first ride is slow. Someone can say they've left, because the app doesn't follow their location. Until they do, Today keeps giving the next time to leave. Most people won't say so every day, so after the time to leave has passed they get only one more notification, and only if missing it makes them at least 10 minutes late.
+
+After someone says they've left, the app follows the first streetcar, bus or train due after they get to the stop. If it comes much later, or they will miss their GO train, it says so with the new arrival time. Once it has come, the app takes it that they are on it. This doesn't work for the subway, which has no live times here.
+
+For demos, a button on Today sends made-up notifications for a commute: a reminder, a delay before leaving, and a longer one at the stop.
 
 Today keeps showing a trip planned by when to arrive until that time, so that the transfers are at hand on the way. For other trips nobody knows how long they take, so Today moves on after the latest time to leave.
 
