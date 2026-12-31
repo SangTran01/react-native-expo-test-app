@@ -4,12 +4,14 @@ using System.Text.Json.Serialization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
+using CommuteGuardian.Api.Go;
 using CommuteGuardian.Api.Notifications;
 using CommuteGuardian.Api.Reports;
 using CommuteGuardian.Api.Trips;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,6 +34,17 @@ builder.Services.AddHttpClient(LiveTripFeed.ClientName, http =>
     http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteAlerts/1.0");
 });
 builder.Services.AddSingleton<LiveTripFeed>();
+builder.Services.AddOptions<GoTransitOptions>().BindConfiguration("GoTransit");
+builder.Services.AddHttpClient(GoClient.ClientName, http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(12);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("CommuteAlerts/1.0");
+})
+    // The key is part of the URL, so requests must not be logged.
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<GoClient>();
+builder.Services.AddSingleton<GoTrains>();
+builder.Services.AddSingleton<DepartureFinder>();
 builder.Services.AddHttpClient<TransitousClient>(http =>
 {
     var transitous = builder.Configuration.GetRequiredSection("Transitous").Get<TransitousOptions>()!;
@@ -53,8 +66,10 @@ builder.Services.AddHttpClient<ExpoPushClient>(http =>
 });
 builder.Services.AddScoped<CommuteNotifier>();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<PollStatus>();
+builder.Services.AddSingleton(services =>
+    new PollStatus { Go = services.GetRequiredService<IOptions<GoTransitOptions>>().Value.IsEnabled ? new AgencyStatus() : null });
 builder.Services.AddScoped<AlertRecorder>();
+builder.Services.AddScoped<ProblemFinder>();
 builder.Services.AddScoped<CommuteReporter>();
 builder.Services.AddScoped<LeaveTimeEstimator>();
 builder.Services.AddHostedService<AlertPollingService>();
@@ -111,20 +126,24 @@ app.UseRateLimiter();
 app.MapGet("/health", (PollStatus status) => status);
 
 app.MapGet("/api/alerts", async (
-    AppDbContext db, string? route, bool includeCleared = false, CancellationToken cancellationToken = default) =>
+    AppDbContext db, string? agency, string? route, bool includeCleared = false, CancellationToken cancellationToken = default) =>
     await db.Alerts.AsNoTracking()
         .Where(alert => includeCleared || alert.ClearedAt == null)
+        .Where(alert => agency == null || alert.Agency == agency)
         .Where(alert => route == null || alert.Routes.Contains(route))
         .OrderByDescending(alert => alert.FirstSeenAt)
         .Take(200)
         .Select(alert => new
         {
             alert.Id,
+            alert.Agency,
+            alert.Category,
             alert.Header,
             alert.Description,
             alert.Effect,
             alert.Cause,
             alert.Routes,
+            alert.Trips,
             alert.ActiveFrom,
             alert.ActiveUntil,
             alert.FirstSeenAt,

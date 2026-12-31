@@ -12,10 +12,12 @@ export type SentAlert = {
 
 export type SentProblem = {
   lineName: string;
+  /** Who runs the line, such as "the TTC". */
+  agency: string;
   summary: string;
   startedAt: string;
   /** Null while the problem is still going on. */
   clearedAt: string | null;
-  /** What the TTC has said about it, oldest first. */
+  /** What the agency has said about it, oldest first. */
   updates: { at: string; text: string }[];
 };

@@ -27,6 +27,7 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
 
     private const string LocalModes = "SUBWAY,TRAM,BUS";
     private const string TtcPrefix = "ca-on-TTC_";
+    private const string GoPrefix = "ca-on-Metrolinx-gotransit_";
 
     private static readonly Dictionary<string, string> GoTrains = new()
     {
@@ -132,7 +133,7 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
         var option = new RouteOption(
             ToMinutes(itinerary.Duration),
             ToMinutes(itinerary.Legs.Where(leg => leg.Mode == "WALK").Sum(leg => leg.Duration)),
-            itinerary.Legs.Where(leg => leg.RouteId is not null).Select(ToLine).ToList());
+            itinerary.Legs.Where(leg => leg.RouteId is not null).Select(leg => ToLine(leg, FindRide(leg, itinerary))).ToList());
         if (arriveBy is not { } time || option.Lines.Count == 0)
         {
             return option;
@@ -149,7 +150,26 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
 
     private static string Format(TimeOnly time) => time.ToString(CommuteResponse.TimeFormat, CultureInfo.InvariantCulture);
 
-    private static CommuteLineDto ToLine(TransitousLeg leg)
+    /// <summary>Says which GO train or bus was planned with. The TTC comes often enough that it doesn't matter.</summary>
+    private static PlannedRideDto? FindRide(TransitousLeg leg, TransitousItinerary itinerary)
+    {
+        if (!leg.RouteId!.StartsWith(GoPrefix, StringComparison.Ordinal) || leg.StartTime is not { } boardAt)
+        {
+            return null;
+        }
+
+        var before = itinerary.Legs.TakeWhile(other => other != leg).LastOrDefault();
+        var reachedAt = before?.StartTime?.AddSeconds(before.Duration) ?? itinerary.StartTime;
+        return new PlannedRideDto(
+            // From the whole minute that is given as the time to leave.
+            (int)(ToMinute(boardAt) - ToMinute(itinerary.StartTime)).TotalMinutes,
+            Math.Max((int)(boardAt - reachedAt).TotalMinutes, 0),
+            ToMinutes(leg.Duration));
+    }
+
+    private static DateTimeOffset ToMinute(DateTimeOffset time) => time.AddTicks(-(time.Ticks % TimeSpan.TicksPerMinute));
+
+    private static CommuteLineDto ToLine(TransitousLeg leg, PlannedRideDto? ride)
     {
         List<TransitousStop> stops = [leg.From, .. leg.IntermediateStops ?? [], leg.To];
         var isTtc = leg.RouteId!.StartsWith(TtcPrefix, StringComparison.Ordinal);
@@ -162,9 +182,19 @@ public sealed partial class TripPlanner(TransitousClient transitous, TimeProvide
             line?.Name ?? GetName(leg, isTtc),
             Shorten(leg.From.Name),
             Shorten(leg.To.Name),
-            isTtc ? stops.Select(stop => stop.StopId?.Replace(TtcPrefix, "")).OfType<string>().Distinct().ToList() : [],
-            stops[1..^1].Select(stop => Shorten(stop.Name)).ToList());
+            GetStopIds(stops, isTtc ? TtcPrefix : GoPrefix),
+            stops[1..^1].Select(stop => Shorten(stop.Name)).ToList(),
+            ride);
     }
+
+    /// <summary>Returns the IDs the agency itself uses, or none for agencies the server reads no data from.</summary>
+    private static List<string> GetStopIds(List<TransitousStop> stops, string prefix) => stops
+        .Select(stop => stop.StopId)
+        .OfType<string>()
+        .Where(id => id.StartsWith(prefix, StringComparison.Ordinal))
+        .Select(id => id[prefix.Length..])
+        .Distinct()
+        .ToList();
 
     private static string GetOtherId(TransitousLeg leg) =>
         leg.AgencyName == "GO Transit" && GoTrains.TryGetValue(leg.RouteShortName ?? "", out var id)

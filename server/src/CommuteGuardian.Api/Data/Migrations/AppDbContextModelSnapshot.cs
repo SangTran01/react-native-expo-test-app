@@ -104,6 +104,15 @@ namespace CommuteGuardian.Api.Data.Migrations
                     b.Property<DateTime?>("ActiveUntil")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Agency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("TTC");
+
+                    b.Property<string>("Category")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Cause")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -141,9 +150,15 @@ namespace CommuteGuardian.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.PrimitiveCollection<string>("Trips")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValueSql("'[]'");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("SourceId")
+                    b.HasIndex("Agency", "SourceId")
                         .IsUnique()
                         .HasFilter("\"ClearedAt\" IS NULL");
 
@@ -277,6 +292,28 @@ namespace CommuteGuardian.Api.Data.Migrations
 
                             b1.WithOwner()
                                 .HasForeignKey("CommuteId");
+
+                            b1.OwnsOne("CommuteGuardian.Api.Commutes.PlannedRide", "Ride", b2 =>
+                                {
+                                    b2.Property<Guid>("CommuteLineCommuteId");
+
+                                    b2.Property<int>("CommuteLine__synthesizedOrdinal");
+
+                                    b2.Property<int>("BoardAfterMinutes");
+
+                                    b2.Property<int>("RideMinutes");
+
+                                    b2.Property<int>("WaitMinutes");
+
+                                    b2.HasKey("CommuteLineCommuteId", "CommuteLine__synthesizedOrdinal");
+
+                                    b2.ToTable("Commutes");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("CommuteLineCommuteId", "CommuteLine__synthesizedOrdinal");
+                                });
+
+                            b1.Navigation("Ride");
                         });
 
                     b.Navigation("Arrival");

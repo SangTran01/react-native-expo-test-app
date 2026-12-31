@@ -4,6 +4,15 @@ using CommuteGuardian.Api.Reports;
 
 namespace CommuteGuardian.Api.Notifications;
 
+/// <summary>Which agencies' alerts could be read for a notification.</summary>
+/// <param name="Known">Those the server reads at all.</param>
+public sealed record Coverage(IReadOnlyCollection<string> Known, IReadOnlyCollection<string> Current)
+{
+    public bool IsKnown(CommuteLine line) => LineCatalog.GetFeedRoute(line.LineId) is { } route && Known.Contains(route.Agency);
+
+    public bool IsCurrent(CommuteLine line) => LineCatalog.GetFeedRoute(line.LineId) is { } route && Current.Contains(route.Agency);
+}
+
 /// <summary>What a notification says. The advice comes first, because phones cut off the rest.</summary>
 public sealed record NotificationText(string Title, string Subtitle, string Body)
 {
@@ -11,16 +20,19 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
 
     private const string LeaveEarly = "⚠️ Consider leaving early";
 
-    public static NotificationText ForProblems(Commute commute, List<NotifiedProblem> problems, bool hasStarted) => new(
-        hasStarted ? "⚠️ Problem on your route" : LeaveEarly,
+    /// <param name="isOnlyLate">Whether all that is wrong is that the train people planned to catch is late.</param>
+    public static NotificationText ForProblems(Commute commute, List<NotifiedProblem> problems, bool hasStarted, bool isOnlyLate) => new(
+        isOnlyLate ? "🕒 Your train is running late"
+        : hasStarted ? "⚠️ Problem on your route"
+        : LeaveEarly,
         $"{commute.Name} · {(commute.Arrival is { } plan ? $"arrive by {Format(plan.ArriveBy)}" : FormatWindow(commute.LeaveFrom, commute.LeaveUntil))}",
         Describe(commute, problems));
 
     /// <param name="canGiveTime">
-    /// Whether the time to leave allows for the known problems. If not, they replace it, because the TTC rarely says how long they will last.
+    /// Whether the time to leave allows for the known problems. If not, they replace it, because it is rarely known how long they will last.
     /// </param>
     public static NotificationText ForReminder(
-        Commute commute, LeaveTime leave, List<NotifiedProblem> problems, bool canGiveTime, bool alertsAreCurrent, DateTime localNow)
+        Commute commute, LeaveTime leave, List<NotifiedProblem> problems, bool canGiveTime, Coverage coverage, DateTime localNow)
     {
         var usually = commute.Arrival is null ? "leave at" : "leave by";
         if (!canGiveTime)
@@ -36,19 +48,19 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
             : "";
         var icon = problems.Count > 0 ? "⚠️" : "🚶";
         return new NotificationText(
-            IsNow(leave, localNow) ? $"{icon} Leave now" : $"{icon} {char.ToUpperInvariant(usually[0])}{usually[1..]} {Format(leave.LeaveAt)}",
+            IsNow(leave, localNow) ? $"{icon} Leave now" : $"{icon} {Capitalize(usually)} {Format(leave.LeaveAt)}",
             commute.Name + DescribeGoal(commute, leave),
-            due + (problems.Count > 0 ? Describe(commute, problems) : DescribeStatus(commute, alertsAreCurrent)));
+            due + (problems.Count > 0 ? Describe(commute, problems) : DescribeStatus(commute, coverage)));
     }
 
     /// <summary>Changes the time to leave that an earlier notification gave.</summary>
     public static NotificationText ForMove(
-        Commute commute, LeaveTime leave, DateTime before, List<NotifiedProblem> problems, bool alertsAreCurrent, DateTime localNow) => new(
+        Commute commute, LeaveTime leave, DateTime before, List<NotifiedProblem> problems, Coverage coverage, DateTime localNow) => new(
         IsNow(leave, localNow) ? "🚶 Leave now" : $"🕒 Leave by {Format(leave.LeaveAt)} instead",
         commute.Name + DescribeGoal(commute, leave),
         $"{LineCatalog.GetName(commute.Lines[0])} is now due at {Format(leave.BoardAt!.Value)}. Earlier we said to leave by {Format(before)}."
             + (problems.Count > 0 ? '\n' + Describe(commute, problems)
-                : alertsAreCurrent ? " The TTC hasn’t given a reason."
+                : coverage.IsCurrent(commute.Lines[0]) ? $" {Capitalize(GetAgencyName(commute.Lines[0]))} hasn’t given a reason."
                 : " Couldn’t check for problems."));
 
     private static bool IsNow(LeaveTime leave, DateTime localNow) => leave.LeaveAt <= localNow.AddMinutes(1);
@@ -58,19 +70,19 @@ public sealed record NotificationText(string Title, string Subtitle, string Body
         : leave.ArriveAt is { } arriveAt && TimeOnly.FromDateTime(arriveAt) > plan.ArriveBy ? $" · arriving about {Format(arriveAt)}"
         : $" · arrive by {Format(plan.ArriveBy)}";
 
-    private static string DescribeStatus(Commute commute, bool alertsAreCurrent)
+    private static string DescribeStatus(Commute commute, Coverage coverage)
     {
-        if (!alertsAreCurrent)
-        {
-            return "Couldn’t check for problems.";
-        }
-
-        var unwatched = commute.Lines.Where(line => LineCatalog.GetTtcRouteId(line.LineId) is null).Select(LineCatalog.GetName).ToList();
-        var noData = $"No live data for {string.Join(" or ", unwatched)}.";
-        return unwatched.Count == 0 ? "No problems reported."
-            : unwatched.Count == commute.Lines.Count ? noData
-            : $"No problems reported on the TTC. {noData}";
+        var watched = commute.Lines.Where(coverage.IsCurrent).ToList();
+        var noData = $"No live data for {string.Join(" or ", commute.Lines.Except(watched).Select(LineCatalog.GetName))}.";
+        return watched.Count == commute.Lines.Count ? "No problems reported."
+            : watched.Count > 0 ? $"No problems reported on {string.Join(" or ", watched.Select(GetAgencyName).Distinct())}. {noData}"
+            : commute.Lines.Any(coverage.IsKnown) ? "Couldn’t check for problems."
+            : noData;
     }
+
+    private static string GetAgencyName(CommuteLine line) => Agencies.GetName(LineCatalog.GetFeedRoute(line.LineId)!.Agency);
+
+    private static string Capitalize(string text) => char.ToUpperInvariant(text[0]) + text[1..];
 
     private static string Describe(Commute commute, List<NotifiedProblem> problems)
     {

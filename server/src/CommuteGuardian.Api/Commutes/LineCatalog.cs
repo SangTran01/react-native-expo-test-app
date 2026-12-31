@@ -1,5 +1,17 @@
 namespace CommuteGuardian.Api.Commutes;
 
+/// <summary>The agencies whose data the server reads.</summary>
+public static class Agencies
+{
+    public const string Ttc = "TTC";
+    public const string Go = "GO";
+
+    public static string GetName(string agency) => agency == Go ? "GO Transit" : "the TTC";
+}
+
+/// <param name="RouteId">What the agency calls the line in its data. Different agencies can use the same one.</param>
+public sealed record FeedRoute(string Agency, string RouteId);
+
 /// <param name="Directions">Words the agency uses for each direction, or none if they can't be chosen yet.</param>
 public sealed record TransitLine(string Id, string Name, string Agency, string[] Directions);
 
@@ -7,6 +19,18 @@ public sealed record TransitLine(string Id, string Name, string Agency, string[]
 public static class LineCatalog
 {
     private const string TtcPrefix = "ttc-";
+    private const string GoBusPrefix = "other-go-transit-";
+
+    private static readonly Dictionary<string, string> GoTrainRoutes = new()
+    {
+        ["go-lakeshore-west"] = "LW",
+        ["go-lakeshore-east"] = "LE",
+        ["go-milton"] = "MI",
+        ["go-kitchener"] = "GT",
+        ["go-barrie"] = "BR",
+        ["go-richmond-hill"] = "RH",
+        ["go-stouffville"] = "ST",
+    };
 
     private static readonly string[] RapidTransit = ["1", "2", "4", "5", "6"];
 
@@ -49,8 +73,20 @@ public static class LineCatalog
     public static string? GetTtcRouteId(string id) =>
         id.StartsWith(TtcPrefix, StringComparison.Ordinal) ? id[TtcPrefix.Length..] : null;
 
-    /// <summary>Whether the TTC predicts when it reaches each stop. The feed that does has no subway or LRT lines.</summary>
-    public static bool HasLiveTimes(string id) => GetTtcRouteId(id) is { } routeId && !RapidTransit.Contains(routeId);
+    /// <summary>Returns where to look for a line's data, or null if the server reads none for it.</summary>
+    public static FeedRoute? GetFeedRoute(string id) =>
+        GetTtcRouteId(id) is { } ttcRouteId ? new FeedRoute(Agencies.Ttc, ttcRouteId)
+        : GoTrainRoutes.TryGetValue(id, out var trainRouteId) ? new FeedRoute(Agencies.Go, trainRouteId)
+        : id.StartsWith(GoBusPrefix, StringComparison.Ordinal) ? new FeedRoute(Agencies.Go, id[GoBusPrefix.Length..].ToUpperInvariant())
+        : null;
+
+    /// <summary>Returns the line for a GO train's route ID, such as "LW".</summary>
+    public static TransitLine? FindGoTrainLine(string? routeId) =>
+        routeId is null ? null : Find(GoTrainRoutes.FirstOrDefault(route => route.Value == routeId).Key);
+
+    /// <summary>Whether the agency predicts when it reaches each stop. The TTC's feed for that has no subway or LRT lines.</summary>
+    public static bool HasLiveTimes(string id) =>
+        GetFeedRoute(id) is { } route && !(route.Agency == Agencies.Ttc && RapidTransit.Contains(route.RouteId));
 
     private static TransitLine Ttc(string routeId, string name, string[] directions) =>
         new(TtcPrefix + routeId, name, "TTC", directions);

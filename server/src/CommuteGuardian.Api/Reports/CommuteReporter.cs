@@ -2,6 +2,7 @@ using System.Globalization;
 using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
+using CommuteGuardian.Api.Go;
 using CommuteGuardian.Api.Trips;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,77 +29,90 @@ public sealed record LeaveReport(
 
 /// <summary>When the next streetcars or buses should reach the stop where a commute starts.</summary>
 /// <param name="IsTooEarly">Whether the trip is too far off for these to matter, so they weren't looked up.</param>
-/// <param name="Times">In UTC, soonest first. Empty if the TTC gives none.</param>
-public sealed record ArrivalsReport(bool IsTooEarly, List<DateTime> Times);
+/// <param name="Times">In UTC, soonest first. Empty if the agency gives none.</param>
+/// <param name="Trains">For GO, the same ones compared with the timetable, and cancelled ones too.</param>
+public sealed record ArrivalsReport(bool IsTooEarly, List<DateTime> Times, List<TrainReport>? Trains = null);
 
-/// <param name="CheckedAt">When the TTC feed was last read successfully.</param>
+/// <param name="ScheduledAt">When it leaves by the timetable, in UTC.</param>
+/// <param name="ExpectedAt">When it should really leave, or null if GO isn't tracking it yet.</param>
+public sealed record TrainReport(DateTime ScheduledAt, DateTime? ExpectedAt, bool IsCancelled);
+
+/// <param name="CheckedAt">When alerts were last read successfully. If the lines are from two agencies, the older time.</param>
 /// <param name="Leave">Set only for a trip planned to arrive on time, from 30 minutes before it usually starts.</param>
 /// <param name="Arrivals">Null if the first line has no live times, or its stop isn't known.</param>
 public sealed record CommuteReport(DateTime? CheckedAt, List<LineReport> Lines, LeaveReport? Leave, ArrivalsReport? Arrivals);
 
 /// <summary>Reports the current state of every line on a commute.</summary>
 public sealed class CommuteReporter(
-    AppDbContext db, PollStatus pollStatus, LeaveTimeEstimator estimator, LiveTripFeed live, TimeProvider clock)
+    AppDbContext db, PollStatus pollStatus, LeaveTimeEstimator estimator, ProblemFinder problemFinder,
+    DepartureFinder departures, GoTrains goTrains, TimeProvider clock)
 {
     private const int MaxArrivals = 3;
-
-    // Older data than this could hide a problem, so it isn't reported as "ok".
-    private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
 
     public async Task<CommuteReport> CreateAsync(Commute commute, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var checkedAt = pollStatus.LastSuccessAt;
-        var isCurrent = now - checkedAt <= MaxAge;
         var alerts = await db.Alerts.AsNoTracking()
             .Where(alert => alert.ClearedAt == null)
             .OrderByDescending(alert => alert.FirstSeenAt)
             .ToListAsync(cancellationToken);
 
+        // Older data isn't reported as "ok", because it could hide a problem.
+        var statuses = commute.Lines
+            .Select(line => (Line: line, Status: pollStatus.Find(LineCatalog.GetFeedRoute(line.LineId)?.Agency)))
+            .ToList();
+        var checkedLines = statuses.Where(item => item.Status?.IsCurrent(now) == true).Select(item => item.Line).ToList();
+        var date = commute.GetTravelDate(clock.GetTorontoNow(), untilArrival: true);
+        var problems = await problemFinder.FindAsync(commute, checkedLines, alerts, date, now, cancellationToken);
         var lines = commute.Lines.Select(line =>
         {
-            var name = LineCatalog.GetName(line);
-            if (!isCurrent || LineCatalog.GetTtcRouteId(line.LineId) is not { } routeId)
-            {
-                return new LineReport(line.LineId, name, line.Direction, LineStatus.Unavailable, []);
-            }
-
-            var problems = alerts
-                .Where(alert => AlertRules.Affects(alert, routeId, line, now))
-                .Select(alert => AlertRules.Summarize(alert.Header))
-                .Distinct()
-                .ToList();
-            var status = problems.Count == 0 ? LineStatus.Ok : LineStatus.Problem;
-            return new LineReport(line.LineId, name, line.Direction, status, problems);
+            var summaries = problems.Where(problem => problem.Line == line).Select(problem => problem.Summary).ToList();
+            return new LineReport(
+                line.LineId,
+                LineCatalog.GetName(line),
+                line.Direction,
+                !checkedLines.Contains(line) ? LineStatus.Unavailable : summaries.Count == 0 ? LineStatus.Ok : LineStatus.Problem,
+                summaries);
         }).ToList();
+
         var leave = await FindLeaveTimeAsync(commute, cancellationToken);
-        if (leave?.BoardAt is not null && lines.Any(line => line.Status == LineStatus.Problem))
+        if (leave is not null && problems.Count > 0)
         {
-            leave = leave with { AllowsForProblems = AlertRules.AreInLiveTimes(alerts, commute, now) };
+            leave = leave with { AllowsForProblems = problems.All(problem => problem.IsAllowedFor(isLive: leave.BoardAt is not null)) };
         }
 
-        return new CommuteReport(checkedAt, lines, leave, await FindArrivalsAsync(commute, cancellationToken));
+        return new CommuteReport(
+            statuses.Min(item => item.Status?.LastSuccessAt), lines, leave, await FindArrivalsAsync(commute, cancellationToken));
     }
 
     private async Task<ArrivalsReport?> FindArrivalsAsync(Commute commute, CancellationToken cancellationToken)
     {
         var first = commute.Lines[0];
-        if (!LineCatalog.HasLiveTimes(first.LineId) || first.StopIds.Count < 2)
+        if (!LineCatalog.HasLiveTimes(first.LineId)
+            || first.StopIds.Count < 2
+            || pollStatus.Find(LineCatalog.GetFeedRoute(first.LineId)?.Agency) is null)
         {
             return null;
         }
 
         // Until the end of the trip, because people who leave last still have to walk to the stop.
-        if (commute.GetTravelDate(clock.GetTorontoNow(), untilArrival: true) is null)
+        if (commute.GetTravelDate(clock.GetTorontoNow(), untilArrival: true) is not { } date)
         {
             return new ArrivalsReport(IsTooEarly: true, []);
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var departures = await live.GetDeparturesAsync(first, cancellationToken);
-        return new ArrivalsReport(
-            IsTooEarly: false,
-            departures.Select(departure => departure.BoardAt).Where(time => time >= now).Take(MaxArrivals).ToList());
+        var times = (await departures.GetAsync(commute, date, cancellationToken))
+            .Select(departure => departure.BoardAt)
+            .Where(time => time >= now)
+            .Take(MaxArrivals)
+            .ToList();
+        var trains = (await goTrains.GetTrainsAsync(commute, first, date, cancellationToken))?
+            .Where(train => train.BoardAt >= now)
+            .Take(MaxArrivals)
+            .Select(train => new TrainReport(train.ScheduledAt, train.IsLive ? train.BoardAt : null, train.IsCancelled))
+            .ToList();
+        return new ArrivalsReport(IsTooEarly: false, times, trains);
     }
 
     private async Task<LeaveReport?> FindLeaveTimeAsync(Commute commute, CancellationToken cancellationToken)

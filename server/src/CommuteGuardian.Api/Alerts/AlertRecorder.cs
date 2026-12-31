@@ -1,3 +1,4 @@
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,14 +6,14 @@ namespace CommuteGuardian.Api.Alerts;
 
 public sealed record RecordResult(int Opened, int Updated, int Cleared);
 
-/// <summary>Compares a feed with what is stored and records what opened, changed or cleared.</summary>
+/// <summary>Compares an agency's feed with what is stored and records what opened, changed or cleared.</summary>
 public sealed class AlertRecorder(AppDbContext db)
 {
     public async Task<RecordResult> RecordAsync(
-        IReadOnlyCollection<TransitAlert> feed, DateTime now, CancellationToken cancellationToken = default)
+        IReadOnlyCollection<TransitAlert> feed, DateTime now, string agency = Agencies.Ttc, CancellationToken cancellationToken = default)
     {
         var open = await db.Alerts
-            .Where(alert => alert.ClearedAt == null)
+            .Where(alert => alert.Agency == agency && alert.ClearedAt == null)
             .ToDictionaryAsync(alert => alert.SourceId, cancellationToken);
         int opened = 0, updated = 0, cleared = 0;
 
@@ -21,7 +22,7 @@ public sealed class AlertRecorder(AppDbContext db)
         {
             if (!open.Remove(incoming.SourceId, out var stored))
             {
-                stored = new AlertRecord { SourceId = incoming.SourceId, FirstSeenAt = now };
+                stored = new AlertRecord { Agency = agency, SourceId = incoming.SourceId, FirstSeenAt = now };
                 db.Alerts.Add(stored);
                 stored.Apply(incoming);
                 stored.AddChange(AlertChangeKind.Opened, now);

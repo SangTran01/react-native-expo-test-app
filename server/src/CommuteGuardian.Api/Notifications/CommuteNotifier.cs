@@ -1,4 +1,5 @@
 using System.Net;
+using CommuteGuardian.Api.Alerts;
 using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using CommuteGuardian.Api.Reports;
@@ -8,7 +9,8 @@ namespace CommuteGuardian.Api.Notifications;
 
 /// <summary>Tells people about problems on their commute, from shortly before they leave. Runs after each read of the feed.</summary>
 public sealed class CommuteNotifier(
-    AppDbContext db, ExpoPushClient expo, LeaveTimeEstimator estimator, TimeProvider clock, ILogger<CommuteNotifier> logger)
+    AppDbContext db, ExpoPushClient expo, LeaveTimeEstimator estimator, ProblemFinder problemFinder, PollStatus pollStatus,
+    TimeProvider clock, ILogger<CommuteNotifier> logger)
 {
     // In 2,700 recorded TTC problems, 39% of delays were over within 3 minutes.
     private static readonly TimeSpan MinProblemAge = TimeSpan.FromMinutes(2);
@@ -26,14 +28,17 @@ public sealed class CommuteNotifier(
     private static readonly TimeSpan ReceiptLifetime = TimeSpan.FromDays(1);
 
     /// <summary>Sends what is due. Anything that fails is tried again on the next run.</summary>
-    /// <param name="alertsAreCurrent">False if the TTC feed couldn't be read. Only reminders are sent then.</param>
-    public async Task RunAsync(bool alertsAreCurrent = true, CancellationToken cancellationToken = default)
+    /// <param name="currentAgencies">
+    /// The agencies whose alerts could be read just now, or null for all of them. Problems on other lines aren't mentioned.
+    /// </param>
+    public async Task RunAsync(IReadOnlyCollection<string>? currentAgencies = null, CancellationToken cancellationToken = default)
     {
-        await SendDueAsync(alertsAreCurrent, cancellationToken);
+        string[] known = pollStatus.Go is null ? [Agencies.Ttc] : [Agencies.Ttc, Agencies.Go];
+        await SendDueAsync(new Coverage(known, currentAgencies ?? known), cancellationToken);
         await CheckReceiptsAsync(cancellationToken);
     }
 
-    private async Task SendDueAsync(bool alertsAreCurrent, CancellationToken cancellationToken)
+    private async Task SendDueAsync(Coverage coverage, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var localNow = clock.GetTorontoNow();
@@ -52,17 +57,17 @@ public sealed class CommuteNotifier(
         }
 
         var openedBefore = now - MinProblemAge;
-        var alerts = alertsAreCurrent
-            ? await db.Alerts.AsNoTracking()
-                .Where(alert => alert.ClearedAt == null && alert.FirstSeenAt <= openedBefore)
-                .OrderBy(alert => alert.FirstSeenAt)
-                .ToListAsync(cancellationToken)
-            : [];
+        var alerts = await db.Alerts.AsNoTracking()
+            .Where(alert => coverage.Current.Contains(alert.Agency) && alert.ClearedAt == null && alert.FirstSeenAt <= openedBefore)
+            .OrderBy(alert => alert.FirstSeenAt)
+            .ToListAsync(cancellationToken);
 
         foreach (var (commute, device, travelDate) in due)
         {
             var date = travelDate!.Value;
-            var problems = FindProblems(commute.GetLinesAhead(date, localNow), alerts, now);
+            var found = await problemFinder.FindAsync(
+                commute, commute.GetLinesAhead(date, localNow), alerts, date, now, cancellationToken);
+            var problems = found.Select(ToNotified).ToList();
             // Leaving at another time is a new trip, so what was sent about the old one doesn't count.
             var sent = await db.SentNotifications.AsNoTracking()
                 .Where(notification => notification.CommuteId == commute.Id
@@ -71,15 +76,15 @@ public sealed class CommuteNotifier(
                 .ToListAsync(cancellationToken);
 
             // With a problem that live times don't allow for, no time to leave can be relied on.
-            var canGiveTime = AlertRules.AreInLiveTimes(alerts, commute, now);
+            var canGiveTime = found.All(problem => problem.IsAllowedFor(isLive: true));
             var last = sent.Where(notification => notification.LeaveAt is not null).MaxBy(notification => notification.SentAt);
             var toldLeaveAt = last?.LeaveAt is { } leaveAt ? TorontoTime.FromUtc(leaveAt) : date.ToDateTime(commute.LeaveFrom);
             var hasLeft = localNow >= toldLeaveAt;
             if (!sent.Any(notification => notification.IsReminder)
                 && await FindDueReminderAsync(commute, date, localNow, cancellationToken) is { } leave)
             {
-                canGiveTime &= problems.Count == 0 || leave.IsLive;
-                var text = NotificationText.ForReminder(commute, leave, problems, canGiveTime, alertsAreCurrent, localNow);
+                canGiveTime = found.All(problem => problem.IsAllowedFor(leave.IsLive));
+                var text = NotificationText.ForReminder(commute, leave, problems, canGiveTime, coverage, localNow);
                 await SendAsync(
                     commute, device, date, problems, text, isReminder: true, canGiveTime ? leave.LeaveAt : null, localNow, cancellationToken);
             }
@@ -88,14 +93,14 @@ public sealed class CommuteNotifier(
                 var newTime = canGiveTime && !hasLeft ? await estimator.EstimateAsync(commute, date, localNow, cancellationToken) : null;
                 newTime = newTime?.IsLive == true ? newTime : null;
                 var text = newTime is null
-                    ? NotificationText.ForProblems(commute, problems, hasLeft)
-                    : NotificationText.ForReminder(commute, newTime, problems, canGiveTime, alertsAreCurrent, localNow);
+                    ? NotificationText.ForProblems(commute, problems, hasLeft, found.All(problem => problem.Allowance == Allowance.Always))
+                    : NotificationText.ForReminder(commute, newTime, problems, canGiveTime, coverage, localNow);
                 await SendAsync(commute, device, date, problems, text, isReminder: false, newTime?.LeaveAt, localNow, cancellationToken);
             }
             else if (canGiveTime && last is not null && !hasLeft
                 && await FindMovedTimeAsync(commute, date, last, toldLeaveAt, localNow, cancellationToken) is { } moved)
             {
-                var text = NotificationText.ForMove(commute, moved, toldLeaveAt, problems, alertsAreCurrent, localNow);
+                var text = NotificationText.ForMove(commute, moved, toldLeaveAt, problems, coverage, localNow);
                 await SendAsync(commute, device, date, problems, text, isReminder: true, moved.LeaveAt, localNow, cancellationToken);
             }
         }
@@ -137,21 +142,13 @@ public sealed class CommuteNotifier(
         return localNow >= leave.LeaveAt.AddMinutes(-minutes) && localNow <= leave.LeaveAt + MaxReminderDelay ? leave : null;
     }
 
-    private static List<NotifiedProblem> FindProblems(IEnumerable<CommuteLine> lines, List<AlertRecord> alerts, DateTime now) => (
-        from line in lines
-        let routeId = LineCatalog.GetTtcRouteId(line.LineId)
-        where routeId is not null
-        from alert in alerts
-        where AlertRules.Affects(alert, routeId, line, now)
-        select new NotifiedProblem
-        {
-            AlertId = alert.Id,
-            LineId = line.LineId,
-            Summary = AlertRules.Summarize(alert.Header),
-            Severity = AlertRules.GetSeverity(alert),
-        })
-        .DistinctBy(problem => (problem.LineId, problem.Summary))
-        .ToList();
+    private static NotifiedProblem ToNotified(LineProblem problem) => new()
+    {
+        AlertId = problem.Alert.Id,
+        LineId = problem.Line.LineId,
+        Summary = problem.Summary,
+        Severity = problem.Severity,
+    };
 
     /// <summary>Whether any problem is new for this trip, or worse than when it was last sent.</summary>
     private static bool HasNews(List<NotifiedProblem> problems, List<SentNotification> sent)

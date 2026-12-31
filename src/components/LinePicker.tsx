@@ -30,6 +30,7 @@ export function LinePicker({ lines, onChange }: Props) {
               to: null,
               via: null,
               stopIds: [],
+              ride: null,
             },
           ],
     );

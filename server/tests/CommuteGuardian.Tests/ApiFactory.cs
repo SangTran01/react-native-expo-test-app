@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Go;
 using CommuteGuardian.Api.Notifications;
 using CommuteGuardian.Api.Trips;
 using Microsoft.AspNetCore.Hosting;
@@ -29,6 +30,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public Func<HttpRequestMessage, HttpResponseMessage> LiveTrips { get; set; } =
         _ => throw new InvalidOperationException("This test doesn't expect live times to be read.");
 
+    /// <summary>Answers requests to GO. Unless this is set, the server has no key for GO.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage>? Go { get; set; }
+
     /// <summary>Set before the first request to run at another time.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -47,6 +51,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     {
         _keepAlive.Open();
         builder.UseSetting("ConnectionStrings:Database", _keepAlive.ConnectionString);
+        // Also keeps a key on the developer's own computer out of the tests.
+        builder.UseSetting("GoTransit:ApiKey", Go is null ? "" : "test-key");
         builder.ConfigureTestServices(services =>
         {
             services.Remove(services.Single(service => service.ImplementationType == typeof(AlertPollingService)));
@@ -54,6 +60,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Transitous(request)));
             services.AddHttpClient(LiveTripFeed.ClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => LiveTrips(request)));
+            services.AddHttpClient(GoClient.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Go!(request)));
             services.AddHttpClient<ExpoPushClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(request => Expo(request)));
             services.Replace(ServiceDescriptor.Singleton(Clock));

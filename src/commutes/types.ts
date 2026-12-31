@@ -13,8 +13,17 @@ export type CommuteLine = {
   to: string | null;
   /** Names of the stops in between. Null if they aren't known. */
   via: string[] | null;
-  /** The TTC stops passed, or empty to watch the whole line. */
+  /** The stops passed, or empty to watch the whole line. */
   stopIds: string[];
+  /** Which GO train or bus the trip was planned with. Null for other lines. */
+  ride: PlannedRide | null;
+};
+
+export type PlannedRide = {
+  /** From leaving to when it departs. */
+  boardAfterMinutes: number;
+  waitMinutes: number;
+  rideMinutes: number;
 };
 
 /** How long each part of a trip takes, for one planned to arrive on time. */
@@ -60,9 +69,12 @@ export type LeaveTime = {
   boardAt: string | null;
   /** Why the trip would end too late. Null if it wouldn't. */
   late: {
-    reason: "pastUsualTime" | "gap" | "slowRide";
+    reason: "pastUsualTime" | "gap" | "slowRide" | "missedConnection";
     /** How long the first ride takes now, if that is the reason. */
     rideMinutes: number | null;
+    /** The later line that is the reason, and when the next one leaves, if it is one. */
+    connectionLine: string | null;
+    connectionAt: string | null;
   } | null;
   /** Whether there are problems, but only delays that the live times allow for. */
   allowsForProblems: boolean;
@@ -72,8 +84,18 @@ export type LeaveTime = {
 export type Arrivals = {
   /** Whether the trip is still too far off to look them up. */
   isTooEarly: boolean;
-  /** Soonest first, as UTC dates. Empty if the TTC gives none. */
+  /** Soonest first, as UTC dates. Empty if none are known. */
   times: string[];
+  /** The next GO trains or buses, with cancelled ones. Null for other agencies. */
+  trains: TrainTime[] | null;
+};
+
+/** When a GO train or bus leaves, as UTC dates. */
+export type TrainTime = {
+  scheduledAt: string;
+  /** Null until GO tracks it, about 30 minutes before its trip starts. */
+  expectedAt: string | null;
+  isCancelled: boolean;
 };
 
 /** The state of a commute's lines right now. */
@@ -82,7 +104,7 @@ export type CommuteReport = {
   leave: LeaveTime | null;
   /** Null if the first line has no live times, or its stop isn't known. */
   arrivals: Arrivals | null;
-  /** When the server last read the TTC feed. */
+  /** When the server last read the alerts for these lines. */
   checkedAt: string | null;
   lines: LineReport[];
 };

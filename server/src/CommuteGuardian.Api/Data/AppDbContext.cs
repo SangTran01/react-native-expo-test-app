@@ -19,13 +19,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // An alert can return after clearing, but only one record per source ID can be open.
-        modelBuilder.Entity<AlertRecord>()
-            .HasIndex(alert => alert.SourceId)
-            .IsUnique()
-            .HasFilter("\"ClearedAt\" IS NULL");
+        modelBuilder.Entity<AlertRecord>(alerts =>
+        {
+            // An alert can return after clearing, but only one record per source ID can be open.
+            alerts.HasIndex(alert => new { alert.Agency, alert.SourceId })
+                .IsUnique()
+                .HasFilter("\"ClearedAt\" IS NULL");
+            alerts.Property(alert => alert.Agency).HasDefaultValue(Agencies.Ttc);
+            alerts.PrimitiveCollection(alert => alert.Trips).HasDefaultValueSql("'[]'");
+        });
         modelBuilder.Entity<Commute>().HasIndex(commute => commute.DeviceHash);
-        modelBuilder.Entity<Commute>().OwnsMany(commute => commute.Lines, lines => lines.ToJson());
+        modelBuilder.Entity<Commute>().OwnsMany(commute => commute.Lines, lines =>
+        {
+            lines.ToJson();
+            lines.OwnsOne(line => line.Ride);
+        });
         modelBuilder.Entity<Commute>().OwnsOne(commute => commute.Arrival, arrival => arrival.ToJson());
         modelBuilder.Entity<PushDevice>(devices =>
         {

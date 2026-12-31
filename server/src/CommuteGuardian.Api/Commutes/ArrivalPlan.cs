@@ -17,4 +17,12 @@ public sealed class ArrivalPlan
 
     /// <summary>From getting off the first line to arriving, including waits.</summary>
     public required int RestMinutes { get; init; }
+
+    /// <summary>Returns how long it takes to arrive after getting off a train or bus the trip was planned with.</summary>
+    public int GetMinutesAfter(PlannedRide ride) =>
+        Math.Max(WalkMinutes + RideMinutes + RestMinutes - ride.BoardAfterMinutes - ride.RideMinutes, 0);
+
+    /// <summary>Returns how long it takes from getting off the first line to the stop where people get on a later one.</summary>
+    public int GetMinutesUntil(PlannedRide ride) =>
+        Math.Max(ride.BoardAfterMinutes - ride.WaitMinutes - WalkMinutes - RideMinutes, 0);
 }

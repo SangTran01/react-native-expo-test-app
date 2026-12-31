@@ -3,6 +3,7 @@ import { Text } from "react-native";
 
 import { formatClock } from "@/commutes/format";
 import { useCommutes } from "@/commutes/CommutesContext";
+import { isGo } from "@/commutes/lines";
 import type { LeaveTime, LineReport } from "@/commutes/types";
 import type { UpcomingCommute } from "@/commutes/upcoming";
 import { toMinutes, toTimeString } from "@/commutes/time";
@@ -11,10 +12,12 @@ import { shared } from "@/theme";
 
 import { AnswerCard } from "./AnswerCard";
 import { Button } from "./Button";
+import { DataCredit } from "./DataCredit";
 import { TripTimeline } from "./TripTimeline";
 
-// Longer than nearly all gaps between streetcars.
+// Longer than nearly all gaps between streetcars, and between GO trains that run every half hour.
 const MAX_WAIT_MINUTES = 15;
+const MAX_GO_WAIT_MINUTES = 40;
 
 type Props = PropsWithChildren<{
   trip: UpcomingCommute;
@@ -39,6 +42,7 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
             lines={error && last ? last.report.lines : null}
             checkedAt={checkedAt ?? undefined}
             stops={commute.lines}
+            leaveFrom={commute.arrival && commute.leaveFrom}
           />
         </Trip>
         {error && (
@@ -70,6 +74,7 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
         <TripTimeline
           lines={lines}
           stops={commute.lines}
+          leaveFrom={commute.arrival && commute.leaveFrom}
           arrivals={mayBeWaiting(trip, now) ? report.arrivals : null}
           boardAt={isUnderWay ? null : leave?.boardAt}
         />
@@ -78,7 +83,7 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
         {simulating
           ? "The delay shown is simulated."
           : report.checkedAt &&
-            `TTC alerts checked at ${formatClock(new Date(report.checkedAt))}.`}
+            `Alerts checked at ${formatClock(new Date(report.checkedAt))}.`}
         {error && " Couldn’t update just now."}
       </Text>
       {children}
@@ -86,10 +91,7 @@ export function TripReport({ trip, now, isSaved = false, children }: Props) {
         title={simulating ? "Back to live status" : "Simulate a delay"}
         onPress={() => setSimulating(!simulating)}
       />
-      <Text style={shared.note}>
-        Contains information licensed under the Open Government Licence –
-        Toronto.
-      </Text>
+      <DataCredit />
     </>
   );
 }
@@ -141,7 +143,10 @@ function mayBeWaiting(
   now: Date,
 ): boolean {
   if (!isUnderWay) return true;
-  const minutes = (commute.arrival?.walkMinutes ?? 0) + MAX_WAIT_MINUTES;
+  const maxWait = isGo(commute.lines[0])
+    ? MAX_GO_WAIT_MINUTES
+    : MAX_WAIT_MINUTES;
+  const minutes = (commute.arrival?.walkMinutes ?? 0) + maxWait;
   return leftAt !== null && now.getTime() < leftAt + minutes * 60_000;
 }
 

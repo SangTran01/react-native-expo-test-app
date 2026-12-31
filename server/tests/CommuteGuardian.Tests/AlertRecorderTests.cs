@@ -1,4 +1,5 @@
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
 using CommuteGuardian.Api.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,20 @@ public sealed class AlertRecorderTests : IDisposable
         await RecordAsync(0, Delay, Delay with { Header = "Newer" });
 
         Assert.Equal("Newer", Assert.Single(await LoadAsync()).Header);
+    }
+
+    [Fact]
+    public async Task Agencies_do_not_clear_each_others_alerts()
+    {
+        await RecordAsync(0, Delay);
+        await using (var db = CreateContext())
+        {
+            // The same ID on purpose, because each agency makes up its own.
+            Assert.Equal(new RecordResult(1, 0, 0), await new AlertRecorder(db).RecordAsync([Delay], Start.AddMinutes(1), Agencies.Go));
+        }
+
+        Assert.Equal(new RecordResult(0, 0, 0), await RecordAsync(2, Delay));
+        Assert.All(await LoadAsync(), alert => Assert.Null(alert.ClearedAt));
     }
 
     private async Task<RecordResult> RecordAsync(int minute, params TransitAlert[] feed)

@@ -121,17 +121,50 @@ public sealed class TripEndpointsTests : IDisposable
     {
         var option = Assert.Single(await PlanAsync(Itinerary(
             60,
-            Leg("BUS", "ca-on-TTC_929", "929", "Dufferin Express", "TTC", "North - 929 Dufferin Express", ("A", "1"), ("B", "2")),
-            Leg("REGIONAL_RAIL", "ca-on-Metrolinx-gotransit_01270427-GT", "KI", "Kitchener", "GO Transit", "", ("B", "x"), ("C", "y")),
-            Leg("BUS", "ca-on-MiWay_126", "126", "Burnhamthorpe", "MiWay", "126 W", ("C", "x"), ("D", "y")))));
+            Leg("BUS", "ca-on-TTC_929", "929", "Dufferin Express", "TTC", "North - 929 Dufferin Express", ("A", "ca-on-TTC_1"), ("B", "ca-on-TTC_2")),
+            Leg("REGIONAL_RAIL", "ca-on-Metrolinx-gotransit_01270427-GT", "KI", "Kitchener", "GO Transit", "", ("B", "ca-on-Metrolinx-gotransit_BE"), ("C", "ca-on-Metrolinx-gotransit_UN")),
+            Leg("BUS", "ca-on-MiWay_126", "126", "Burnhamthorpe", "MiWay", "126 W", ("C", "ca-on-MiWay_1"), ("D", "ca-on-MiWay_2")))));
 
         Assert.Equal(
             [
                 ("ttc-929", "929 Dufferin Express", "northbound", 2),
-                ("go-kitchener", "Kitchener GO", null, 0),
+                ("go-kitchener", "Kitchener GO", null, 2),
                 ("other-miway-126", "MiWay 126", null, 0),
             ],
             option.Lines.Select(line => (line.Id, line.Name, line.Direction, line.StopIds!.Count)));
+    }
+
+    [Fact]
+    public async Task Remembers_which_go_train_a_trip_was_planned_with()
+    {
+        var start = DateTimeOffset.Parse("2027-01-06T17:00:30-05:00");
+        _factory.Transitous = _ => Plan(start, _ => new
+        {
+            duration = 60 * 60,
+            startTime = start,
+            legs = new[]
+            {
+                new
+                {
+                    mode = "SUBWAY", duration = 15 * 60, startTime = start.AddMinutes(4), routeId = "ca-on-TTC_1", agencyName = "TTC",
+                    from = new { name = "St Patrick Station", stopId = "ca-on-TTC_1" }, to = new { name = "Union Station", stopId = "ca-on-TTC_2" },
+                },
+                new
+                {
+                    mode = "REGIONAL_RAIL", duration = 28 * 60, startTime = DateTimeOffset.Parse("2027-01-06T17:35:00-05:00"),
+                    routeId = "ca-on-Metrolinx-gotransit_1-LW", agencyName = "GO Transit",
+                    from = new { name = "Union Station GO", stopId = "ca-on-Metrolinx-gotransit_UN" },
+                    to = new { name = "Port Credit GO", stopId = "ca-on-Metrolinx-gotransit_PO" },
+                },
+            },
+        });
+
+        var response = await _phone.PostAsJsonAsync("/api/routes/search", Trip with { LeaveAt = "17:00" });
+
+        var option = (await response.Content.ReadFromJsonAsync<List<RouteOption>>())![0];
+        Assert.Null(option.Lines[0].Ride);
+        Assert.Equal(["UN", "PO"], option.Lines[1].StopIds!);
+        Assert.Equal(new PlannedRideDto(BoardAfterMinutes: 35, WaitMinutes: 15, RideMinutes: 28), option.Lines[1].Ride);
     }
 
     [Fact]

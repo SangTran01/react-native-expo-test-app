@@ -603,7 +603,7 @@ public sealed class LeaveTimeTests : IDisposable
     private async Task RunAsync(bool alertsAreCurrent = true)
     {
         using var scope = _factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(alertsAreCurrent);
+        await scope.ServiceProvider.GetRequiredService<CommuteNotifier>().RunAsync(alertsAreCurrent ? null : []);
     }
 
     /// <summary>Has a 510 reach the first stop at each time. Where it gets off is left out, as it can be in the feed.</summary>

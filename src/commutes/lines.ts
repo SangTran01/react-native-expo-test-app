@@ -45,7 +45,7 @@ export const lineGroups: { name: string; lines: Line[] }[] = [
     ],
   },
   {
-    name: "GO Transit (status coming later)",
+    name: "GO trains",
     lines: [
       go("lakeshore-west", "Lakeshore West GO"),
       go("lakeshore-east", "Lakeshore East GO"),
@@ -58,9 +58,13 @@ export const lineGroups: { name: string; lines: Line[] }[] = [
   },
 ];
 
-/** Whether the server can check this line. Only the TTC is supported so far. */
+/** Whether the server can check this line. Other agencies aren't supported. */
 export function hasLiveData({ id }: Pick<CommuteLine, "id">): boolean {
-  return id.startsWith("ttc-");
+  return id.startsWith("ttc-") || isGo({ id });
+}
+
+export function isGo({ id }: Pick<CommuteLine, "id">): boolean {
+  return id.startsWith("go-") || id.startsWith("other-go-transit-");
 }
 
 const LIGHT_RAIL = /^ttc-(5|6|5\d\d|301|304|305|306|310)$/;

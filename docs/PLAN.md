@@ -32,7 +32,7 @@ Send one only if all of these are true:
 
 1. The commute is on, runs today, and its departure window is open or starts within 30 minutes. A trip planned by when to arrive counts until then.
 2. The problem affects one of its lines that is still ahead, in the direction travelled, and has been active for at least 2 minutes. If an alert doesn't name a direction, it counts for both. Closures and detours count only at stops the commute passes. Delays count anywhere on the line, because they spread.
-3. It is a real disruption: no service, reduced service, significant delays or a detour. Surveys, elevator outages and long-running route changes don't count.
+3. It is a real disruption: no service, reduced service, significant delays or a detour. Surveys, elevator outages and long-running route changes don't count. On GO, a late or cancelled train counts only if the trip was planned with it.
 4. This problem hasn't already been sent for this commute today, unless it got worse.
 
 The times come from about 2,700 recorded subway and streetcar problems. Half of delays were over within 4 minutes, and only 7% of closures lasted an hour. For a 7:45 commute on Line 2, warning 30 minutes ahead instead of 60 meant alerts on 16 mornings out of about 101 instead of 21, without missing any of the 11 mornings when the problem was still there at 7:45.
@@ -51,6 +51,8 @@ Changing the arrival time of a saved commute moves the time to leave by the same
 
 The app never invents how long a delay will last. If there is a problem, the reminder says to consider leaving early instead of giving a time. A delay to the first streetcar or bus is the exception, because its live times already allow for that.
 
+GO trains can be an hour apart, so for them the app remembers which one a trip was planned with. If a trip changes from the TTC to GO, the time to leave is the last one that still catches a train that arrives on time. A planned train that is late is no reason to leave early, and the app says so. Late trains can catch up: in 25 minutes recorded on December 31, trains running 3 minutes late made up more than 2 of them. So the time to leave allows for a late train making up 5 minutes. Few trains were late that day, so this needs checking on a normal weekday.
+
 After the reminder, the server keeps checking until it's time to leave. If the time moves by at least 2 minutes and that lasts for two checks, it sends the new one. Replaying 40 minutes of rush-hour predictions for the 510, that cut the average wait at the stop from 4.2 to 3.6 minutes, with an update on half of the trips. Reacting faster sent twice as many and helped no more. It was a holiday week, so this needs repeating.
 
 If a trip would be late, Today says why: it's past the usual time to leave, there is a gap, or the first ride is slow. Someone can say they've left, because the app doesn't follow their location.
@@ -67,7 +69,7 @@ The app shows the last commutes and alerts it loaded, and says so. A report on t
 |---|---|
 | [TTC GTFS-Realtime](https://gtfsrt.ttc.ca/) | Working, no key. Open Government Licence – Toronto, credited on Today. |
 | [Transitous](https://transitous.org/api/) | Working, no key. Finds places and routes when a commute is added. Free for open-source, non-commercial apps, with no uptime guarantee. Credited on Add commute. |
-| [GO API](https://api.openmetrolinx.com/OpenDataAPI/) | Needs a key. Registration required. |
+| [GO API](https://api.openmetrolinx.com/OpenDataAPI/) | Working, needs a free key that stays on the server. Notices, cancellations, timetable and live times. Open Government Licence – Ontario – Metrolinx, credited on Today and Alerts. |
 | [Open-Meteo](https://open-meteo.com/) | Reachable, no key. Confirm the terms before release. |
 
 ## Build order
@@ -76,7 +78,8 @@ The app shows the last commutes and alerts it loaded, and says so. A report on t
 - [x] **2. Check the recordings.** Subway and streetcar delays appear. An alert's direction is only in its wording, and fewer than half name one.
 - [x] **3. Commutes API.** Saves commutes for a device and reports the current state of each line.
 - [x] **4. App screens.** Today, Commutes, and adding or editing a commute work, and commutes are saved on the server. Today shows live TTC status, and Add commute plans the trip from a start and a destination. Alerts lists what was sent. The last results are kept on the phone for when there is no connection.
-- [ ] **5. Weather, then GO** once the key arrives.
+- [x] **5. GO.** Records its alerts, shows live departures, and works out trips that mix GO and the TTC. Still to do: check its wording for real delays once some are recorded.
+- [ ] **5a. Weather.**
 - [x] **6. Push alerts.** The server decides what to send, and the Commutes screen turns notifications on and sends a test. Checked on an iPhone with a real closure.
 - [ ] **6a. Smart leave time.** Plans a trip by when to arrive, and reminds people when to leave. Still to do: check the live times at rush hour.
 - [ ] **7. Release.** Host the server, then add an icon, dark mode and data credits.

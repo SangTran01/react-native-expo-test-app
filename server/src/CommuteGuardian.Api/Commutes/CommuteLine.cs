@@ -21,6 +21,21 @@ public sealed class CommuteLine
     /// <summary>Names of the stops in between, if known.</summary>
     public List<string>? Via { get; init; }
 
-    /// <summary>TTC stop IDs from getting on to getting off, or empty to watch the whole line.</summary>
+    /// <summary>The agency's stop IDs from getting on to getting off, or empty to watch the whole line.</summary>
     public List<string> StopIds { get; init; } = [];
+
+    /// <summary>Set only for lines that run so seldom that it matters which one people catch.</summary>
+    public PlannedRide? Ride { get; init; }
+}
+
+/// <summary>Which train or bus a trip was planned with, and how it fits in.</summary>
+public sealed class PlannedRide
+{
+    /// <summary>From leaving to when it departs.</summary>
+    public required int BoardAfterMinutes { get; init; }
+
+    /// <summary>How long people wait for it at the stop.</summary>
+    public required int WaitMinutes { get; init; }
+
+    public required int RideMinutes { get; init; }
 }

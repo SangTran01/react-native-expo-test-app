@@ -7,7 +7,8 @@ namespace CommuteGuardian.Api.Commutes;
 /// <param name="Direction">Such as "northbound", or null for both directions.</param>
 /// <param name="Name">Always set in responses. In requests, needed only for lines that aren't in /api/lines.</param>
 /// <param name="Via">Names of the stops between <paramref name="From"/> and <paramref name="To"/>, or null if they aren't known.</param>
-/// <param name="StopIds">TTC stops the commute passes, or empty to watch the whole line.</param>
+/// <param name="StopIds">Stops the commute passes, as the agency numbers them, or empty to watch the whole line.</param>
+/// <param name="Ride">See <see cref="PlannedRide"/>. Send back what the route search gave.</param>
 public sealed record CommuteLineDto(
     string? Id,
     string? Direction = null,
@@ -15,7 +16,14 @@ public sealed record CommuteLineDto(
     string? From = null,
     string? To = null,
     List<string>? StopIds = null,
-    List<string>? Via = null);
+    List<string>? Via = null,
+    PlannedRideDto? Ride = null);
+
+public sealed record PlannedRideDto(int BoardAfterMinutes, int WaitMinutes, int RideMinutes)
+{
+    public static PlannedRideDto? From(PlannedRide? ride) =>
+        ride is null ? null : new PlannedRideDto(ride.BoardAfterMinutes, ride.WaitMinutes, ride.RideMinutes);
+}
 
 /// <summary>How long each part of a trip takes, for one planned to arrive on time. See <see cref="ArrivalPlan"/>.</summary>
 public sealed record ArrivalPlanDto(string? ArriveBy, int WalkMinutes, int RideMinutes, int RestMinutes);
@@ -143,6 +151,14 @@ public sealed partial record CommuteRequest(
                 To = item.To,
                 Via = item.Via,
                 StopIds = item.StopIds ?? [],
+                Ride = item.Ride is { } ride
+                    ? new PlannedRide
+                    {
+                        BoardAfterMinutes = ride.BoardAfterMinutes,
+                        WaitMinutes = ride.WaitMinutes,
+                        RideMinutes = ride.RideMinutes,
+                    }
+                    : null,
             });
         }
 
@@ -159,10 +175,12 @@ public sealed partial record CommuteRequest(
             && item.From is not { Length: > MaxStopNameLength }
             && item.To is not { Length: > MaxStopNameLength }
             && (item.Via is null || (item.Via.Count <= MaxStops && item.Via.All(name => name is { Length: > 0 and <= MaxStopNameLength })))
+            && (item.Ride is not { } ride
+                || new[] { ride.BoardAfterMinutes, ride.WaitMinutes, ride.RideMinutes }.All(minutes => minutes is >= 0 and <= MaxPartMinutes))
             && (item.StopIds is null || (item.StopIds.Count <= MaxStops && item.StopIds.All(id => StopId().IsMatch(id ?? ""))));
     }
 
-    // TTC buses, and lines from other agencies that have no live data yet.
+    // Buses, and lines from agencies that have no live data here.
     [GeneratedRegex(@"\A(?:ttc-[0-9]{1,3}|other-[a-z0-9-]{1,60})\z")]
     private static partial Regex OtherLineId();
 
@@ -202,7 +220,8 @@ public sealed record CommuteResponse(
         commute.Name,
         commute.Lines
             .Select(line => new CommuteLineDto(
-                line.LineId, line.Direction, LineCatalog.GetName(line), line.From, line.To, line.StopIds, line.Via))
+                line.LineId, line.Direction, LineCatalog.GetName(line), line.From, line.To, line.StopIds, line.Via,
+                PlannedRideDto.From(line.Ride)))
             .ToList(),
         commute.Days,
         commute.LeaveFrom.ToString(TimeFormat, CultureInfo.InvariantCulture),

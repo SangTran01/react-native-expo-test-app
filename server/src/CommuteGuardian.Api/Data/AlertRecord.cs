@@ -1,4 +1,5 @@
 using CommuteGuardian.Api.Alerts;
+using CommuteGuardian.Api.Commutes;
 
 namespace CommuteGuardian.Api.Data;
 
@@ -6,6 +7,9 @@ namespace CommuteGuardian.Api.Data;
 public sealed class AlertRecord
 {
     public int Id { get; init; }
+
+    /// <summary>One of <see cref="Agencies"/>.</summary>
+    public string Agency { get; init; } = Agencies.Ttc;
 
     public required string SourceId { get; init; }
 
@@ -20,6 +24,12 @@ public sealed class AlertRecord
     public List<string> Routes { get; private set; } = [];
 
     public List<string> Stops { get; private set; } = [];
+
+    /// <summary>Numbers of the trips it is about, or none if it is about whole lines.</summary>
+    public List<string> Trips { get; private set; } = [];
+
+    /// <summary>What the agency files it under, if it says.</summary>
+    public string? Category { get; private set; }
 
     public DateTime? ActiveFrom { get; private set; }
 
@@ -43,7 +53,9 @@ public sealed class AlertRecord
             || ActiveFrom != alert.ActiveFrom
             || ActiveUntil != alert.ActiveUntil
             || !Routes.SequenceEqual(alert.Routes)
-            || !Stops.SequenceEqual(alert.Stops);
+            || Category != alert.Category
+            || !Stops.SequenceEqual(alert.Stops)
+            || !Trips.SequenceEqual(alert.Trips ?? []);
         if (!changed)
         {
             return false;
@@ -57,6 +69,8 @@ public sealed class AlertRecord
         ActiveUntil = alert.ActiveUntil;
         Routes = [.. alert.Routes];
         Stops = [.. alert.Stops];
+        Trips = [.. alert.Trips ?? []];
+        Category = alert.Category;
         return true;
     }
 

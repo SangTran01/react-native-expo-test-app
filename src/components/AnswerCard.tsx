@@ -197,6 +197,9 @@ function describeLate(
     pastUsualTime: `It’s past your usual time to leave, ${formatTime(leaveFrom)}.`,
     gap:
       boardAt && `The next ${line} you can catch is at ${formatTime(boardAt)}.`,
+    missedConnection:
+      late?.connectionAt &&
+      `The next ${late.connectionLine} you can catch is at ${formatTime(late.connectionAt)}.`,
     slowRide: `${line} is slow right now: ${late?.rideMinutes} min instead of ${arrival.rideMinutes}.`,
   };
   const reason = late && reasons[late.reason];

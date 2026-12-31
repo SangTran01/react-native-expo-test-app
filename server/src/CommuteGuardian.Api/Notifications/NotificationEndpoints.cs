@@ -17,10 +17,11 @@ public sealed record NotificationResponse(
     List<ProblemResponse> Problems);
 
 /// <param name="Summary">What the notification said.</param>
-/// <param name="Updates">What the TTC has said since the problem began, oldest first.</param>
+/// <param name="Agency">Who runs the line, such as "the TTC".</param>
+/// <param name="Updates">What the agency has said since the problem began, oldest first.</param>
 /// <param name="ClearedAt">Null while the problem is still going on.</param>
 public sealed record ProblemResponse(
-    string LineName, string Summary, DateTime StartedAt, DateTime? ClearedAt, List<ProblemUpdate> Updates);
+    string LineName, string Agency, string Summary, DateTime StartedAt, DateTime? ClearedAt, List<ProblemUpdate> Updates);
 
 public sealed record ProblemUpdate(DateTime At, string Text);
 
@@ -74,11 +75,13 @@ public static class NotificationEndpoints
             return [];
         }
 
-        var firstId = problems.Min(problem => problem.AlertId);
-        var routes = problems.Select(problem => LineCatalog.GetTtcRouteId(problem.LineId)).OfType<string>().Distinct().ToList();
+        var ids = problems.Select(problem => problem.AlertId).Distinct().ToList();
+        var firstId = ids.Min();
+        var routes = problems.Select(problem => LineCatalog.GetFeedRoute(problem.LineId)?.RouteId).OfType<string>().Distinct().ToList();
         return await db.Alerts.AsNoTracking()
             .Include(alert => alert.Changes)
-            .Where(alert => alert.Id >= firstId && alert.Routes.Any(route => routes.Contains(route)))
+            // Alerts about cancelled GO trains don't always say which line they are on.
+            .Where(alert => ids.Contains(alert.Id) || (alert.Id >= firstId && alert.Routes.Any(route => routes.Contains(route))))
             .ToDictionaryAsync(alert => alert.Id, cancellationToken);
     }
 
@@ -101,20 +104,21 @@ public static class NotificationEndpoints
         }
 
         return new ProblemResponse(
-            GetLineName(problem.LineId, commute), problem.Summary, posts[0].FirstSeenAt, posts[^1].ClearedAt, updates);
+            GetLineName(problem.LineId, commute), Agencies.GetName(posts[0].Agency), problem.Summary, posts[0].FirstSeenAt, posts[^1].ClearedAt, updates);
     }
 
     private static AlertRecord? FindRepost(AlertRecord alert, IEnumerable<AlertRecord> alerts) => alerts
         .Where(other => other.Id > alert.Id
             && other.FirstSeenAt >= alert.ClearedAt
             && other.FirstSeenAt <= alert.ClearedAt + MaxRepostGap
+            && other.Agency == alert.Agency
             && other.Header == alert.Header)
         .MinBy(other => other.Id);
 
     private static string GetLineName(string lineId, Commute commute) =>
         // The commute may have been changed since, and no longer use this line.
         commute.Lines.FirstOrDefault(line => line.LineId == lineId) is { } line ? LineCatalog.GetName(line)
-            : LineCatalog.Find(lineId)?.Name ?? $"TTC {LineCatalog.GetTtcRouteId(lineId)}";
+            : LineCatalog.Find(lineId)?.Name ?? (LineCatalog.GetFeedRoute(lineId) is { } route ? $"{route.Agency} {route.RouteId}" : lineId);
 
     private static int? GetMinutesBefore(SentNotification notification) => notification.LeaveFrom is { } leaveFrom
         ? (int)Math.Round((notification.TravelDate.ToDateTime(leaveFrom) - TorontoTime.FromUtc(notification.SentAt)).TotalMinutes)

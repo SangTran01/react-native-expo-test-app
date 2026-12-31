@@ -39,11 +39,13 @@ Two optional fields say when to leave:
 - `remindMinutes`: how long before leaving to send a reminder, from 1 to 20. Leave it out to hear only about problems.
 - `arrival`: for a trip planned to arrive on time, as returned by `/api/routes/search`. It holds how long the walk to the first stop, the first ride and the rest of the trip take, but not where the trip starts. `leaveFrom` is then the usual time to leave.
 
-From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
+From 30 minutes before that time, the report's `leave` says when to leave today. If the trip starts on a streetcar or bus, it uses the TTC's live times: the last vehicle that arrives at least 3 minutes early, reached with 2 minutes to spare at the stop. GO works the same way, but starts from the day's timetable, so cancelled trains and holidays count even before there are live times. If a train is late, people are told to be there early enough for it to make up 5 minutes. Without live times, it is the usual time. The subway's live times aren't used, because they proved less reliable and trains come often.
 
-If it would end after `arriveBy`, `late` says why: `pastUsualTime`, `gap` or `slowRide`. `allowsForProblems` is true if there are problems, but only delays to the first line, which live times include.
+If the trip changes to GO later, the server works out which train can be reached, because missing one can cost half an hour. For that, each GO line has a `ride` from `/api/routes/search`: how long after leaving the planned train departs, how long people wait for it, and how long the ride takes.
 
-During the same time, and until the trip ends, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway, an LRT line or GO, or without `stopIds`. Vehicles that turn off the route before the stop to get off at are left out.
+If it would end after `arriveBy`, `late` says why: `pastUsualTime`, `gap`, `slowRide` or `missedConnection`. `allowsForProblems` is true if there are problems, but the time already allows for all of them: delays and cancelled trains on the first line, and a planned GO train that is only late.
+
+During the same time, and until the trip ends, the report's `arrivals` lists the next three streetcars or buses at the first stop, whether or not the trip has an `arrival`. Before that, `isTooEarly` is true. It is `null` if the trip starts on the subway or an LRT line, or without `stopIds`. For GO, `trains` compares them with the timetable and includes cancelled ones. Vehicles that turn off the route before the stop to get off at are left out.
 
 A `null` direction means both, and leaving out `stopIds` watches the whole line. `from`, `to` and `via` name the stops to get on and off at and those in between, only to show them. Lines that aren't in `/api/lines`, such as buses, also need a `name`. Days run from 1 (Monday) to 7 (Sunday). Times are Toronto local time.
 
@@ -60,13 +62,13 @@ Addresses are tidied before the search, because Transitous finds few with abbrev
 
 | Request | Does |
 |---|---|
-| `GET /api/notifications` | Lists what this device was sent in the last 30 days, with what the TTC said about each problem and when it cleared |
+| `GET /api/notifications` | Lists what this device was sent in the last 30 days, with what the TTC or GO said about each problem and when it cleared |
 | `GET /api/push-token` | Tells the device whether they are on |
 | `PUT /api/push-token` | Turns notifications on. Send `{ "token": "ExponentPushToken[...]" }` |
 | `DELETE /api/push-token` | Turns them off |
 | `POST /api/push-token/test` | Sends a test notification |
 
-After each read of the feed, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems, and another notification whenever live times move the time to leave by 2 minutes or more before then. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alert feed can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
+After each read of the alerts, the server looks at commutes that are under way or start within 30 minutes. One with an `arrival` is under way until `arriveBy`, and its first line no longer counts once only `restMinutes` are left. Others end at `leaveUntil`. It sends a notification if a problem has lasted 2 minutes and is new, or has got worse, since the last one for that trip. A commute with `remindMinutes` also gets one reminder per trip, which mentions any problems, and another notification whenever live times move the time to leave by 2 minutes or more before then. Changing `leaveFrom` makes it a new trip, so a reminder and warnings can be sent for it too. Reminders are sent even if the alerts can't be read, and then say so. Notifications go through [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/). If enhanced push security is turned on for the Expo account, set `ExpoPush__AccessToken` on the host. Never commit it.
 
 ### Database
 
@@ -88,5 +90,12 @@ Railway builds the [Dockerfile](Dockerfile) from GitHub and redeploys on every p
 | Root directory | `/server` |
 | Volume mount path | `/data` |
 | Public domain target port | `8080` |
+| Variable `GoTransit__ApiKey` | The key for GO, below |
+
+### GO Transit
+
+GO needs a free key from [Metrolinx](https://api.openmetrolinx.com/OpenDataAPI/). Set it as `GoTransit__ApiKey` on the host, or for local development with `dotnet user-secrets`. Never commit it. GO expects it in the URL, so requests to GO are never logged. Without a key everything else works, GO lines show no live data, and `go` is `null` in `/health`.
+
+Each minute the server records GO's notices, cancelled trips, and trains at least 5 minutes late. Most notices are about elevators, moved bus stops and coming changes, so they are recorded with the effect `Information` and nobody is told about them. A single train that is late or cancelled matters only to commutes planned with it.
 
 Run a single instance, because SQLite and the alert recorder both assume there is only one.

@@ -8,14 +8,14 @@ namespace CommuteGuardian.Api.Trips;
 
 /// <param name="BoardAt">When a vehicle should reach the stop to get on at, in UTC.</param>
 /// <param name="AlightAt">When it should reach the stop to get off at, or null if the feed doesn't say.</param>
-public sealed record LiveDeparture(DateTime BoardAt, DateTime? AlightAt);
+/// <param name="BeThereAt">When to be at the stop, if that is before <paramref name="BoardAt"/> in case it makes up time.</param>
+public sealed record LiveDeparture(DateTime BoardAt, DateTime? AlightAt, DateTime? BeThereAt = null);
 
 /// <summary>
 /// Reads when TTC streetcars and buses should reach their stops. The feed is large, so it is read only
 /// when someone needs it, and shared for a short time.
 /// </summary>
-public sealed class LiveTripFeed(
-    IHttpClientFactory clients, IOptions<TtcFeedOptions> options, TimeProvider clock, ILogger<LiveTripFeed> logger) : IDisposable
+public sealed class LiveTripFeed : IDisposable
 {
     public const string ClientName = "ttc-trips";
 
@@ -27,9 +27,17 @@ public sealed class LiveTripFeed(
     // Some streetcars turn off partway, on a branch or a short trip. A single unknown stop could just be a temporary one.
     private const int MaxOtherStops = 1;
 
-    private readonly SemaphoreSlim _reading = new(1, 1);
-    private DateTimeOffset _readAt = DateTimeOffset.MinValue;
-    private ILookup<string, TripUpdate>? _trips;
+    private readonly IHttpClientFactory _clients;
+    private readonly Uri _url;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<LiveTripFeed> _logger;
+    private readonly TimedCache<ILookup<string, TripUpdate>> _trips;
+
+    public LiveTripFeed(IHttpClientFactory clients, IOptions<TtcFeedOptions> options, TimeProvider clock, ILogger<LiveTripFeed> logger)
+    {
+        (_clients, _url, _clock, _logger) = (clients, options.Value.TripsUrl, clock, logger);
+        _trips = new TimedCache<ILookup<string, TripUpdate>>(ReadEvery, clock, ReadAsync);
+    }
 
     /// <summary>Returns the vehicles due where someone gets on a line, soonest first, or none if live times aren't available.</summary>
     public async Task<List<LiveDeparture>> GetDeparturesAsync(CommuteLine line, CancellationToken cancellationToken)
@@ -39,7 +47,7 @@ public sealed class LiveTripFeed(
             return [];
         }
 
-        var trips = await GetTripsAsync(cancellationToken);
+        var trips = await _trips.GetAsync(cancellationToken);
         return (trips?[routeId] ?? [])
             .Select(trip => FindDeparture(trip, line.StopIds))
             .OfType<LiveDeparture>()
@@ -47,49 +55,30 @@ public sealed class LiveTripFeed(
             .ToList();
     }
 
-    public void Dispose() => _reading.Dispose();
+    public void Dispose() => _trips.Dispose();
 
-    private async Task<ILookup<string, TripUpdate>?> GetTripsAsync(CancellationToken cancellationToken)
+    private async Task<ILookup<string, TripUpdate>?> ReadAsync(CancellationToken cancellationToken)
     {
-        await _reading.WaitAsync(cancellationToken);
         try
         {
-            var now = clock.GetUtcNow();
-            if (now - _readAt >= ReadEvery)
-            {
-                // Set first, so that a feed that is down isn't asked again straight away.
-                _readAt = now;
-                _trips = null;
-                _trips = await ReadAsync(now, cancellationToken);
-            }
-
-            return _trips;
+            var feed = FeedMessage.Parser.ParseFrom(
+                await _clients.CreateClient(ClientName).GetByteArrayAsync(_url, cancellationToken));
+            return _clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds((long)feed.Header.Timestamp) > MaxAge
+                ? null
+                : feed.Entity
+                    .Where(entity => entity.TripUpdate is not null && !entity.IsDeleted)
+                    .Select(entity => entity.TripUpdate)
+                    .Where(trip => trip.Trip.ScheduleRelationship
+                        is not (TripDescriptor.Types.ScheduleRelationship.Canceled or TripDescriptor.Types.ScheduleRelationship.Deleted))
+                    .ToLookup(trip => trip.Trip.RouteId);
         }
         catch (Exception exception) when (
             exception is HttpRequestException or InvalidProtocolBufferException or OperationCanceledException
             && !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning("Live TTC times could not be read: {Error}", exception.GetType().Name);
+            _logger.LogWarning("Live TTC times could not be read: {Error}", exception.GetType().Name);
             return null;
         }
-        finally
-        {
-            _reading.Release();
-        }
-    }
-
-    private async Task<ILookup<string, TripUpdate>?> ReadAsync(DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var bytes = await clients.CreateClient(ClientName).GetByteArrayAsync(options.Value.TripsUrl, cancellationToken);
-        var feed = FeedMessage.Parser.ParseFrom(bytes);
-        return now - DateTimeOffset.FromUnixTimeSeconds((long)feed.Header.Timestamp) > MaxAge
-            ? null
-            : feed.Entity
-                .Where(entity => entity.TripUpdate is not null && !entity.IsDeleted)
-                .Select(entity => entity.TripUpdate)
-                .Where(trip => trip.Trip.ScheduleRelationship
-                    is not (TripDescriptor.Types.ScheduleRelationship.Canceled or TripDescriptor.Types.ScheduleRelationship.Deleted))
-                .ToLookup(trip => trip.Trip.RouteId);
     }
 
     /// <summary>Returns null if the vehicle doesn't stop there, or then leaves the route.</summary>

@@ -16,7 +16,7 @@ type Props = {
   onToggle: () => void;
 };
 
-/** One notification, how each problem turned out, and what the TTC said. */
+/** One notification, how each problem turned out, and what the agency said. */
 export function SentAlertCard({
   alert,
   outdatedSince,
@@ -99,7 +99,7 @@ function Problem({
       />
       {isOpen && (
         <View style={styles.updates}>
-          <Text style={styles.heading}>What the TTC said</Text>
+          <Text style={styles.heading}>What {problem.agency} said</Text>
           {problem.updates.map((update) => (
             <View key={update.at} style={styles.update}>
               <Text style={styles.time}>

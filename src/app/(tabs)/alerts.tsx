@@ -5,6 +5,7 @@ import { Text } from "react-native";
 import { formatMoment, groupByDay } from "@/alerts/format";
 import { useSentAlerts } from "@/alerts/useSentAlerts";
 import { useCommutes } from "@/commutes/CommutesContext";
+import { DataCredit } from "@/components/DataCredit";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingOrError } from "@/components/LoadingOrError";
 import { Screen } from "@/components/Screen";
@@ -86,10 +87,8 @@ export default function AlertsScreen() {
           ))}
         </Fragment>
       ))}
-      <Text style={shared.note}>
-        Shows the last 30 days. Contains information licensed under the Open
-        Government Licence – Toronto.
-      </Text>
+      <Text style={shared.note}>Shows the last 30 days.</Text>
+      <DataCredit />
     </Screen>
   );
 }

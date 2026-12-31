@@ -44,6 +44,6 @@ public sealed class NotifiedProblem
 
     public required string Summary { get; init; }
 
-    /// <summary>Higher is worse. See <see cref="Reports.AlertRules.GetSeverity"/>.</summary>
+    /// <summary>Higher is worse. See <see cref="Reports.LineProblem"/>.</summary>
     public required int Severity { get; init; }
 }

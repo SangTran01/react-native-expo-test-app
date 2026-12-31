@@ -63,6 +63,7 @@ public sealed record TransitousLeg(
     string? RouteId,
     string? RouteShortName,
     string? RouteLongName,
-    string? AgencyName);
+    string? AgencyName,
+    DateTimeOffset? StartTime = null);
 
 public sealed record TransitousStop(string Name, string? StopId);

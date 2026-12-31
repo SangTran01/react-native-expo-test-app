@@ -47,16 +47,6 @@ public static partial class AlertRules
     public static bool IsDelay(AlertRecord alert) => alert.Effect is "SignificantDelays" or "ReducedService";
 
     /// <summary>
-    /// Whether live times for a commute's first line allow for every problem there is. If so, they say when to leave.
-    /// Problems on later lines, or closures, are a reason to leave early instead.
-    /// </summary>
-    public static bool AreInLiveTimes(IEnumerable<AlertRecord> alerts, Commute commute, DateTime now) =>
-        alerts.All(alert => commute.Lines.Select((line, index) => (line, index)).All(item =>
-            LineCatalog.GetTtcRouteId(item.line.LineId) is not { } routeId
-            || !Affects(alert, routeId, item.line, now)
-            || (item.index == 0 && IsDelay(alert))));
-
-    /// <summary>
     /// Reads the direction from the wording, because the feed has no field for it.
     /// Returns null when both directions are affected.
     /// </summary>

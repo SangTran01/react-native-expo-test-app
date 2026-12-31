@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { capitalize, formatTime } from "@/commutes/format";
 import { formatBoarding, getLineIcon, hasLiveData } from "@/commutes/lines";
+import { addMinutes } from "@/commutes/time";
 import type { Arrivals, CommuteLine, LineReport } from "@/commutes/types";
 import { colors, shared } from "@/theme";
 
@@ -17,6 +18,8 @@ type Props = {
   checkedAt?: string;
   /** The same lines as they were saved, which say where to get on and off. */
   stops: CommuteLine[];
+  /** The usual time to leave, for a trip planned around certain GO trains. */
+  leaveFrom?: string | null;
   /** When the next vehicles reach the first stop, if that can be known. */
   arrivals?: Arrivals | null;
   /** When the one to catch is due, for a trip planned to arrive on time. */
@@ -28,6 +31,7 @@ export function TripTimeline({
   lines,
   checkedAt,
   stops,
+  leaveFrom,
   arrivals,
   boardAt,
 }: Props) {
@@ -39,6 +43,7 @@ export function TripTimeline({
         const boarding = formatBoarding(line);
         const report = lines?.find((item) => item.id === line.id);
         const hasProblem = report?.status === "problem";
+        const isBoardingKnown = index === 0 && !!boardAt;
         return (
           <View key={line.id} style={styles.step}>
             <View style={styles.rail}>
@@ -65,6 +70,14 @@ export function TripTimeline({
                       [line.direction, line.to && `to ${line.to}`]
                         .filter(Boolean)
                         .join(" "),
+                    )}
+                  </Text>
+                )}
+                {line.ride && leaveFrom && !isBoardingKnown && (
+                  <Text style={styles.detail}>
+                    Planned for the one at{" "}
+                    {formatTime(
+                      addMinutes(leaveFrom, line.ride.boardAfterMinutes),
                     )}
                   </Text>
                 )}
